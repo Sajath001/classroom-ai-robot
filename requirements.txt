@@ -1,0 +1,25 @@
+# Core AI & Configuration
+google-genai>=1.0.0
+python-dotenv>=1.0.1
+requests>=2.31.0
+
+# Computer Vision & Math
+opencv-python>=4.9.0.80
+numpy>=1.26.0,<2.3.0
+Pillow>=10.3.0
+mediapipe>=0.10.14
+
+# Voice I/O (Free / Offline)
+SpeechRecognition>=3.10.4
+pyttsx3>=2.90
+
+# Optional / Enhanced Engines (uncomment if desired):
+# edge-tts>=6.1.12            # Natural free cloud TTS
+# face-recognition>=1.3.0     # High-accuracy dlib face recognition (needs cmake/dlib)
+# firebase-admin>=6.5.0       # Optional if using Firebase Service Account instead of REST
+# PyAudio>=0.2.14             # Needed for live microphone capture with SpeechRecognition
+
+# Raspberry Pi 5 Hardware Libraries (installed via setup_pi5.sh on Pi 5):
+# gpiozero>=2.0.1
+# lgpio>=0.2.2.0
+# picamera2 (installed via apt: python3-picamera2)

@@ -1,0 +1,337 @@
+"""
+Firebase Realtime Database Cloud Sync & Mobile App Bridge.
+
+Upgrades:
+  - Non-blocking background upload queue so slow Wi-Fi never blocks motors/vision
+  - Automatic offline retry buffer for critical attendance & malpractice alerts
+  - Command acknowledgement (`/robot/command_ack`) for mobile app UI feedback
+  - Supports lightweight REST (`requests`), optional `firebase-admin`, and local JSONL mock
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import queue
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+import requests
+
+import config
+
+logger = logging.getLogger("robot.cloud")
+
+
+class CloudSyncManager:
+    """Async background cloud listener & telemetry uploader for mobile app integration."""
+
+    def __init__(self) -> None:
+        self.firebase_url: str = config.FIREBASE_URL.rstrip("/")
+        self.auth_token: str = config.FIREBASE_AUTH_TOKEN
+        self.enabled: bool = bool(self.firebase_url)
+        self._admin_db: Any = None
+        self._mock_log_path: Path = config.LOGS_DIR / "cloud_mock.jsonl"
+
+        self._stop_event = threading.Event()
+        self._poll_thread: Optional[threading.Thread] = None
+        self._upload_queue: queue.Queue[tuple[str, str, Any, bool]] = queue.Queue(maxsize=256)
+        self._retry_buffer: List[tuple[str, str, Any]] = []
+        self._upload_thread: Optional[threading.Thread] = None
+
+        # Callbacks registered by main.py
+        self.on_command: Optional[Callable[[Dict[str, Any]], None]] = None
+        self.on_manual_control: Optional[Callable[[Dict[str, Any]], None]] = None
+        self.on_config_update: Optional[Callable[[Dict[str, Any]], None]] = None
+        self.on_syllabus_update: Optional[Callable[[Dict[str, Any]], None]] = None
+
+        self._last_command_ts: Any = None
+        self._last_manual_ts: Any = None
+        self._last_config_hash: str = ""
+        self._last_syllabus_hash: str = ""
+
+        self._init_backend()
+
+    def _init_backend(self) -> None:
+        if not self.enabled:
+            logger.info(
+                "CloudSyncManager: FIREBASE_URL not set; running in LOCAL MOCK mode (%s).",
+                self._mock_log_path,
+            )
+            return
+
+        if config.FIREBASE_CREDENTIALS_PATH and Path(config.FIREBASE_CREDENTIALS_PATH).is_file():
+            try:
+                import firebase_admin
+                from firebase_admin import credentials, db
+
+                if not firebase_admin._apps:
+                    cred = credentials.Certificate(config.FIREBASE_CREDENTIALS_PATH)
+                    firebase_admin.initialize_app(cred, {"databaseURL": self.firebase_url})
+                self._admin_db = db
+                logger.info("CloudSyncManager: Connected via firebase-admin SDK.")
+                return
+            except Exception as exc:
+                logger.warning(
+                    "firebase-admin init failed (%s); falling back to Firebase REST API.", exc
+                )
+
+        logger.info("CloudSyncManager: Connected via Firebase REST API (%s).", self.firebase_url)
+
+    # -------------------------------------------------------------------------
+    # Low-Level REST / Admin Read-Write Helpers
+    # -------------------------------------------------------------------------
+    def _rest_url(self, path: str) -> str:
+        clean = path.strip("/")
+        url = f"{self.firebase_url}/{clean}.json"
+        if self.auth_token:
+            url += f"?auth={self.auth_token}"
+        return url
+
+    def get_node(self, path: str) -> Any:
+        if not self.enabled:
+            return None
+        try:
+            if self._admin_db is not None:
+                return self._admin_db.reference(path).get()
+            resp = requests.get(self._rest_url(path), timeout=5.0)
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as exc:
+            logger.debug("Cloud GET %s failed: %s", path, exc)
+            return None
+
+    def _send_now(self, op: str, path: str, payload: Any) -> bool:
+        if not self.enabled:
+            self._write_mock(op, path, payload)
+            return True
+        try:
+            if self._admin_db is not None:
+                ref = self._admin_db.reference(path)
+                if op == "SET":
+                    ref.set(payload)
+                else:
+                    ref.push(payload)
+                return True
+            if op == "SET":
+                resp = requests.put(self._rest_url(path), json=payload, timeout=5.0)
+            else:
+                resp = requests.post(self._rest_url(path), json=payload, timeout=5.0)
+            resp.raise_for_status()
+            return True
+        except Exception as exc:
+            logger.debug("Cloud %s %s failed: %s", op, path, exc)
+            return False
+
+    def _enqueue_upload(self, op: str, path: str, payload: Any, critical: bool = False) -> None:
+        if self._upload_thread is None or not self._upload_thread.is_alive():
+            self._send_now(op, path, payload)
+            return
+        try:
+            self._upload_queue.put_nowait((op, path, payload, critical))
+        except queue.Full:
+            if critical:
+                self._retry_buffer.append((op, path, payload))
+            logger.warning("Cloud upload queue full; dropped non-critical item for %s", path)
+
+    def _write_mock(self, op: str, path: str, payload: Any) -> None:
+        record = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "op": op,
+            "path": path,
+            "payload": payload,
+        }
+        try:
+            with self._mock_log_path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(record, default=str) + "\n")
+        except Exception:
+            pass
+
+    # -------------------------------------------------------------------------
+    # High-Level Non-Blocking Telemetry Uploaders
+    # -------------------------------------------------------------------------
+    def upload_status(self, status_data: Dict[str, Any]) -> None:
+        payload = {
+            **status_data,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "simulation_mode": config.SIMULATION_MODE,
+        }
+        self._enqueue_upload("SET", "robot/status", payload, critical=False)
+
+    def upload_command_ack(self, mode: str, status: str = "accepted") -> None:
+        self._enqueue_upload(
+            "SET",
+            "robot/command_ack",
+            {
+                "mode": mode,
+                "status": status,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            },
+            critical=False,
+        )
+
+    def upload_log(self, level: str, mode: str, message: str) -> None:
+        self._enqueue_upload(
+            "PUSH",
+            "robot/logs",
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "level": level,
+                "mode": mode,
+                "message": message,
+            },
+            critical=False,
+        )
+
+    def upload_attendance(
+        self,
+        date_str: str,
+        records: list[Dict[str, Any]],
+        absent: Optional[list[Dict[str, Any]]] = None,
+    ) -> None:
+        self._enqueue_upload(
+            "SET",
+            f"robot/attendance/{date_str}",
+            {
+                "date": date_str,
+                "total_present": len(records),
+                "total_absent": len(absent or []),
+                "present": records,
+                "absent": absent or [],
+                "uploaded_at": datetime.now(timezone.utc).isoformat(),
+            },
+            critical=True,
+        )
+
+    def upload_alert(self, alert_data: Dict[str, Any]) -> None:
+        payload = {
+            **alert_data,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        self._enqueue_upload("PUSH", "robot/alerts", payload, critical=True)
+
+    def upload_delivery(self, delivery_data: Dict[str, Any]) -> None:
+        payload = {
+            **delivery_data,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        self._enqueue_upload("PUSH", "robot/deliveries", payload, critical=True)
+
+    def upload_circuit_debug(self, debug_data: Dict[str, Any]) -> None:
+        payload = {
+            **debug_data,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        self._enqueue_upload("PUSH", "robot/circuit_debug", payload, critical=False)
+
+    # -------------------------------------------------------------------------
+    # Background Listener & Async Upload Worker
+    # -------------------------------------------------------------------------
+    def start_listening(self) -> None:
+        self._stop_event.clear()
+        if not (self._upload_thread and self._upload_thread.is_alive()):
+            self._upload_thread = threading.Thread(
+                target=self._upload_loop, name="CloudUploadWorker", daemon=True
+            )
+            self._upload_thread.start()
+        if not (self._poll_thread and self._poll_thread.is_alive()):
+            self._poll_thread = threading.Thread(
+                target=self._poll_loop, name="CloudSyncListener", daemon=True
+            )
+            self._poll_thread.start()
+        logger.info("CloudSyncManager listener & async uploader started.")
+
+    def _upload_loop(self) -> None:
+        while not self._stop_event.is_set() or not self._upload_queue.empty():
+            # Flush offline retry buffer first
+            if self._retry_buffer and self.enabled:
+                op, path, payload = self._retry_buffer[0]
+                if self._send_now(op, path, payload):
+                    self._retry_buffer.pop(0)
+
+            try:
+                op, path, payload, critical = self._upload_queue.get(timeout=0.3)
+            except queue.Empty:
+                continue
+
+            ok = self._send_now(op, path, payload)
+            if not ok and critical and len(self._retry_buffer) < 100:
+                self._retry_buffer.append((op, path, payload))
+            self._upload_queue.task_done()
+
+    def _poll_loop(self) -> None:
+        while not self._stop_event.is_set():
+            if self.enabled:
+                self._check_remote_nodes()
+            self._stop_event.wait(config.CLOUD_POLL_INTERVAL_SEC)
+
+    def _check_remote_nodes(self) -> None:
+        cmd = self.get_node("robot/command")
+        if isinstance(cmd, dict):
+            ts = cmd.get("timestamp") or json.dumps(cmd, sort_keys=True)
+            if ts != self._last_command_ts:
+                self._last_command_ts = ts
+                if self.on_command:
+                    self.on_command(cmd)
+
+        manual = self.get_node("robot/manual_control")
+        if isinstance(manual, dict):
+            ts = manual.get("timestamp") or json.dumps(manual, sort_keys=True)
+            if ts != self._last_manual_ts:
+                self._last_manual_ts = ts
+                if self.on_manual_control:
+                    self.on_manual_control(manual)
+
+        cfg = self.get_node("robot/config")
+        if isinstance(cfg, dict):
+            cfg_hash = json.dumps(cfg, sort_keys=True)
+            if cfg_hash != self._last_config_hash:
+                self._last_config_hash = cfg_hash
+                self._apply_motion_config(cfg)
+                if self.on_config_update:
+                    self.on_config_update(cfg)
+
+        syl = self.get_node("robot/syllabus")
+        if isinstance(syl, dict) and syl.get("content"):
+            syl_hash = json.dumps(syl, sort_keys=True)
+            if syl_hash != self._last_syllabus_hash:
+                self._last_syllabus_hash = syl_hash
+                if self.on_syllabus_update:
+                    self.on_syllabus_update(syl)
+
+    @staticmethod
+    def _apply_motion_config(cfg: Dict[str, Any]) -> None:
+        """Apply safe runtime updates to `config.MOTION` from mobile app."""
+        allowed_fields = {
+            "default_drive_speed": (0.1, 1.0),
+            "turn_speed": (0.1, 1.0),
+            "patrol_speed": (0.1, 1.0),
+            "head_lift_speed": (0.1, 1.0),
+            "head_lift_up_sec": (0.2, 15.0),
+            "head_lift_down_sec": (0.2, 15.0),
+            "servo_step_deg": (5, 90),
+            "servo_settle_sec": (0.1, 5.0),
+            "lab_bench_drive_sec": (0.5, 30.0),
+            "patrol_segment_sec": (0.5, 15.0),
+            "manual_drive_timeout_sec": (0.5, 15.0),
+        }
+        for key, (lo, hi) in allowed_fields.items():
+            if key in cfg:
+                try:
+                    raw = cfg[key]
+                    val = int(raw) if isinstance(lo, int) and isinstance(hi, int) else float(raw)
+                    clamped = max(lo, min(hi, val))
+                    setattr(config.MOTION, key, clamped)
+                    logger.info("Cloud config updated: MOTION.%s = %s", key, clamped)
+                except (TypeError, ValueError):
+                    logger.warning("Ignoring invalid cloud config value for %s: %r", key, cfg[key])
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._poll_thread and self._poll_thread.is_alive():
+            self._poll_thread.join(timeout=2.0)
+        if self._upload_thread and self._upload_thread.is_alive():
+            self._upload_thread.join(timeout=3.0)
+        logger.info("CloudSyncManager stopped.")

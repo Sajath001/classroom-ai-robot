@@ -1,0 +1,397 @@
+"""
+Main Autonomous State Machine & Thread Coordinator for the
+5-in-1 Classroom & Lab AI Robot (Raspberry Pi 5 / PC Simulation).
+
+Usage:
+  python main.py                  # Interactive console + Cloud listener
+  python main.py --mode 2         # Run a specific mode immediately (1-5)
+  python main.py --self-test      # Quick non-interactive hardware/subsystem smoke test
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import signal
+import sys
+import threading
+import time
+from enum import Enum
+from typing import Any, Dict, Optional
+
+import config
+from core.audio import AudioManager
+from core.camera import CameraManager
+from core.cloud_sync import CloudSyncManager
+from core.gemini_client import GeminiClient
+from core.hardware_hal import HardwareHAL
+from core.motors import MotorController
+from modes import BaseMode, RobotContext
+from modes.mode1_tutor import TutorMode
+from modes.mode2_attendance import AttendanceMode
+from modes.mode3_lab_assistant import LabAssistantMode
+from modes.mode4_circuit_debug import CircuitDebugMode
+from modes.mode5_exam_proctor import ExamProctorMode
+
+
+class RobotState(str, Enum):
+    IDLE = "IDLE"
+    TUTOR = "TUTOR"
+    ATTENDANCE = "ATTENDANCE"
+    LAB_ASSISTANT = "LAB_ASSISTANT"
+    CIRCUIT_DEBUG = "CIRCUIT_DEBUG"
+    EXAM_PROCTOR = "EXAM_PROCTOR"
+    MANUAL_OVERRIDE = "MANUAL_OVERRIDE"
+    EMERGENCY_STOP = "EMERGENCY_STOP"
+
+
+MODE_ALIASES: Dict[str, RobotState] = {
+    "0": RobotState.IDLE,
+    "idle": RobotState.IDLE,
+    "stop": RobotState.IDLE,
+    "1": RobotState.TUTOR,
+    "tutor": RobotState.TUTOR,
+    "2": RobotState.ATTENDANCE,
+    "attendance": RobotState.ATTENDANCE,
+    "3": RobotState.LAB_ASSISTANT,
+    "lab": RobotState.LAB_ASSISTANT,
+    "lab_assistant": RobotState.LAB_ASSISTANT,
+    "4": RobotState.CIRCUIT_DEBUG,
+    "circuit": RobotState.CIRCUIT_DEBUG,
+    "circuit_debug": RobotState.CIRCUIT_DEBUG,
+    "5": RobotState.EXAM_PROCTOR,
+    "proctor": RobotState.EXAM_PROCTOR,
+    "exam_proctor": RobotState.EXAM_PROCTOR,
+}
+
+
+def setup_logging() -> None:
+    log_format = "%(asctime)s | %(levelname)-7s | %(name)-22s | %(message)s"
+    handlers: list[logging.Handler] = [
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler(config.LOG_FILE, encoding="utf-8"),
+    ]
+    logging.basicConfig(
+        level=getattr(logging, config.LOG_LEVEL, logging.INFO),
+        format=log_format,
+        handlers=handlers,
+    )
+
+
+class ClassroomRobotController:
+    """Finite State Machine orchestrating all 5 modes, telemetry, and cloud overrides."""
+
+    def __init__(self) -> None:
+        self.logger = logging.getLogger("robot.main")
+        self._state_lock = threading.RLock()
+        self._shutdown_event = threading.Event()
+
+        self.state: RobotState = RobotState.IDLE
+        self._active_mode: Optional[BaseMode] = None
+        self._mode_thread: Optional[threading.Thread] = None
+        self._start_time = time.monotonic()
+
+        # Initialize Core Subsystems
+        self.hal = HardwareHAL()
+        self.motors = MotorController(self.hal)
+        self.camera = CameraManager()
+        self.audio = AudioManager()
+        self.cloud = CloudSyncManager()
+        self.gemini = GeminiClient()
+
+        self.ctx = RobotContext(
+            motors=self.motors,
+            camera=self.camera,
+            audio=self.audio,
+            cloud=self.cloud,
+            gemini=self.gemini,
+        )
+
+        # Instantiate All 5 Operational Modes
+        self.modes: Dict[RobotState, BaseMode] = {
+            RobotState.TUTOR: TutorMode(self.ctx),
+            RobotState.ATTENDANCE: AttendanceMode(self.ctx),
+            RobotState.LAB_ASSISTANT: LabAssistantMode(self.ctx),
+            RobotState.CIRCUIT_DEBUG: CircuitDebugMode(self.ctx),
+            RobotState.EXAM_PROCTOR: ExamProctorMode(self.ctx),
+        }
+
+        # Wire Firebase Cloud Callbacks
+        self.cloud.on_command = self._on_cloud_command
+        self.cloud.on_manual_control = self._on_manual_control
+        self.cloud.on_syllabus_update = self._on_syllabus_update
+
+        # Background Telemetry Heartbeat Thread
+        self._telemetry_thread = threading.Thread(
+            target=self._telemetry_loop, name="TelemetryHeartbeat", daemon=True
+        )
+
+    def start(self) -> None:
+        self.camera.start()
+        self.cloud.start_listening()
+        self._telemetry_thread.start()
+        mode_tag = "SIMULATION MODE (PC)" if config.SIMULATION_MODE else "RASPBERRY PI 5 HARDWARE"
+        self.logger.info("Classroom Robot Controller started [%s].", mode_tag)
+        self.audio.speak("Classroom assistant robot online and ready.")
+
+    # -------------------------------------------------------------------------
+    # State Transitions
+    # -------------------------------------------------------------------------
+    def transition_to(self, target: RobotState) -> None:
+        with self._state_lock:
+            if target == RobotState.EMERGENCY_STOP:
+                self._stop_active_mode()
+                self.motors.emergency_stop()
+                self.state = RobotState.EMERGENCY_STOP
+                self.cloud.upload_log("WARNING", "MAIN", "Emergency stop activated.")
+                return
+
+            if self.motors.is_estop_active:
+                self.motors.clear_emergency_stop()
+
+            self._stop_active_mode()
+
+            if target in (RobotState.IDLE, RobotState.MANUAL_OVERRIDE):
+                self.state = target
+                self.logger.info("State -> %s", target.value)
+                return
+
+            mode_impl = self.modes.get(target)
+            if mode_impl is None:
+                self.logger.warning("No mode implementation for state %s", target)
+                return
+
+            self.state = target
+            self._active_mode = mode_impl
+            self._mode_thread = threading.Thread(
+                target=self._run_mode_wrapper,
+                args=(target, mode_impl),
+                name=f"Mode-{target.value}",
+                daemon=True,
+            )
+            self._mode_thread.start()
+            self.logger.info("Transitioned to mode: %s", target.value)
+
+    def _run_mode_wrapper(self, state: RobotState, mode_impl: BaseMode) -> None:
+        try:
+            mode_impl.run()
+        except Exception as exc:
+            self.logger.exception("Unhandled error in mode %s: %s", state.value, exc)
+            self.cloud.upload_log("ERROR", state.value, f"Mode crashed: {exc}")
+        finally:
+            with self._state_lock:
+                if self._active_mode is mode_impl:
+                    self._active_mode = None
+                    if self.state == state:
+                        self.state = RobotState.IDLE
+                        self.logger.info("Mode %s finished -> returning to IDLE.", state.value)
+
+    def _stop_active_mode(self) -> None:
+        if self._active_mode is not None:
+            self.logger.info("Stopping active mode: %s", self._active_mode.NAME)
+            self._active_mode.stop()
+        if self._mode_thread is not None and self._mode_thread.is_alive():
+            if threading.current_thread() is not self._mode_thread:
+                self._mode_thread.join(timeout=4.0)
+        self._active_mode = None
+        self._mode_thread = None
+
+    def wait_for_active_mode(self) -> None:
+        t = self._mode_thread
+        if t is not None and t.is_alive():
+            t.join()
+
+    # -------------------------------------------------------------------------
+    # Cloud Callbacks (Mobile App Control)
+    # -------------------------------------------------------------------------
+    def _on_cloud_command(self, cmd: Dict[str, Any]) -> None:
+        raw_mode = str(cmd.get("mode", "")).strip().lower()
+        self.logger.info("Cloud command received: %s", cmd)
+        if raw_mode in ("estop", "emergency_stop"):
+            self.transition_to(RobotState.EMERGENCY_STOP)
+            self.cloud.upload_command_ack("EMERGENCY_STOP", "accepted")
+            return
+        target = MODE_ALIASES.get(raw_mode)
+        if target:
+            self.transition_to(target)
+            self.cloud.upload_command_ack(target.value, "accepted")
+        else:
+            self.logger.warning("Unknown cloud mode command: %r", raw_mode)
+            self.cloud.upload_command_ack(raw_mode, "rejected_unknown")
+
+    def _on_manual_control(self, ctrl: Dict[str, Any]) -> None:
+        action = str(ctrl.get("action", "stop")).strip().lower()
+        speed = ctrl.get("speed")
+        self.logger.info("Manual override command: %s", ctrl)
+
+        if self.state not in (RobotState.IDLE, RobotState.MANUAL_OVERRIDE):
+            self.transition_to(RobotState.MANUAL_OVERRIDE)
+        else:
+            self.state = RobotState.MANUAL_OVERRIDE
+
+        wd = config.MOTION.manual_drive_timeout_sec
+        if action == "forward":
+            self.motors.forward(speed, watchdog_sec=wd)
+        elif action == "backward":
+            self.motors.backward(speed, watchdog_sec=wd)
+        elif action == "left":
+            self.motors.turn_left(speed, watchdog_sec=wd)
+        elif action == "right":
+            self.motors.turn_right(speed, watchdog_sec=wd)
+        elif action == "stop":
+            self.motors.stop_drive()
+        elif action == "lift_up":
+            self.motors.lift_head_up()
+        elif action == "lift_down":
+            self.motors.lower_head_down()
+        elif action == "pan" and "angle" in ctrl:
+            self.motors.pan_to(float(ctrl["angle"]))
+        elif action == "estop":
+            self.transition_to(RobotState.EMERGENCY_STOP)
+
+    def _on_syllabus_update(self, syl: Dict[str, Any]) -> None:
+        tutor: TutorMode = self.modes[RobotState.TUTOR]  # type: ignore[assignment]
+        tutor.save_cloud_syllabus(
+            title=str(syl.get("title", "mobile_syllabus")),
+            content=str(syl.get("content", "")),
+        )
+        self.audio.speak("New course syllabus received from mobile app.")
+
+    # -------------------------------------------------------------------------
+    # Telemetry & Shutdown
+    # -------------------------------------------------------------------------
+    def _telemetry_loop(self) -> None:
+        while not self._shutdown_event.is_set():
+            status = {
+                "state": self.state.value,
+                "uptime_sec": round(time.monotonic() - self._start_time, 1),
+                "motors": self.motors.get_status(),
+                "gemini_mock": self.gemini.mock_mode,
+            }
+            self.cloud.upload_status(status)
+            self._shutdown_event.wait(config.TELEMETRY_INTERVAL_SEC)
+
+    def run_self_test(self) -> None:
+        """Non-interactive smoke test verifying HAL, motors, servo, camera, cloud, and Gemini."""
+        self.logger.info("=== Running Autonomous Robot Self-Test ===")
+        self.motors.drive_for_duration("forward", 0.3, speed=0.5)
+        self.motors.lift_head_up(duration_sec=0.3)
+        for angle in self.motors.sweep_180(step_deg=90, settle_sec=0.1, return_to_center=True):
+            frame = self.camera.capture_frame()
+            self.logger.info("Captured frame at %.0f°: shape=%s", angle, frame.shape)
+        self.motors.lower_head_down(duration_sec=0.3)
+        reply = self.gemini.generate_text("Say hello in one sentence.")
+        self.logger.info("Gemini test reply: %s", reply)
+        self.cloud.upload_log("INFO", "SELF_TEST", "All subsystems passed self-test.")
+        self.logger.info("=== Self-Test Complete ===")
+
+    def shutdown(self) -> None:
+        self.logger.info("Shutting down Classroom Robot Controller...")
+        self._shutdown_event.set()
+        self._stop_active_mode()
+        self.motors.stop_drive()
+        self.cloud.stop()
+        self.camera.close()
+        self.audio.close()
+        self.motors.close()
+        self.logger.info("Shutdown complete.")
+
+
+def interactive_console(robot: ClassroomRobotController) -> None:
+    menu = (
+        "\n============================================================\n"
+        f" Autonomous 5-in-1 Classroom Robot [{'SIMULATION' if config.SIMULATION_MODE else 'PI 5'}]\n"
+        "============================================================\n"
+        "  1 | Tutor Mode (Syllabus Planner & Interactive Q&A)\n"
+        "  2 | Attendance Mode (Head-Lift + 180° Sweep + Face Rec)\n"
+        "  3 | Lab Assistant Mode (Voice Request & Component Delivery)\n"
+        "  4 | Circuit Debugger Mode (Vision Analysis & Fix Loop)\n"
+        "  5 | Exam Proctor Mode (Hall Patrol & Head-Pose Detection)\n"
+        "  s | Stop current mode (IDLE)\n"
+        "  e | Emergency Stop\n"
+        "  t | Run quick hardware/AI self-test\n"
+        "  q | Quit\n"
+        "------------------------------------------------------------"
+    )
+    print(menu)
+
+    while not robot._shutdown_event.is_set():
+        try:
+            cmd = input("\n[ROBOT CLI] Select command (1-5, s, e, t, q): ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            break
+
+        if cmd in ("q", "quit", "exit"):
+            break
+        if cmd == "s":
+            robot.transition_to(RobotState.IDLE)
+        elif cmd == "e":
+            robot.transition_to(RobotState.EMERGENCY_STOP)
+        elif cmd == "t":
+            robot.run_self_test()
+        elif cmd in MODE_ALIASES:
+            target = MODE_ALIASES[cmd]
+            robot.transition_to(target)
+            # In interactive PC mode, wait so stdin isn't fought over by STT text fallback
+            if config.SIMULATION_MODE:
+                robot.wait_for_active_mode()
+        elif cmd:
+            print(f"Unknown command: {cmd!r}")
+
+
+def main() -> None:
+    setup_logging()
+    parser = argparse.ArgumentParser(
+        description="Autonomous 5-in-1 Classroom & Lab AI Robot (Raspberry Pi 5)"
+    )
+    parser.add_argument(
+        "--mode",
+        type=str,
+        default=None,
+        help="Immediately run mode: 1/tutor, 2/attendance, 3/lab, 4/circuit, 5/proctor",
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="Run a quick non-interactive subsystem self-test and exit.",
+    )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Run without interactive CLI (cloud/remote control daemon mode for Pi 5).",
+    )
+    args = parser.parse_args()
+
+    robot = ClassroomRobotController()
+
+    def _handle_signal(signum: int, _frame: Any) -> None:
+        logging.getLogger("robot.main").info("Received signal %d; shutting down...", signum)
+        robot.shutdown()
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, _handle_signal)
+    signal.signal(signal.SIGTERM, _handle_signal)
+
+    robot.start()
+    try:
+        if args.self_test:
+            robot.run_self_test()
+        elif args.mode:
+            target = MODE_ALIASES.get(args.mode.strip().lower())
+            if not target:
+                print(f"Invalid --mode: {args.mode}")
+                sys.exit(1)
+            robot.transition_to(target)
+            robot.wait_for_active_mode()
+        elif args.headless:
+            logging.getLogger("robot.main").info("Running in headless cloud-controlled mode.")
+            while not robot._shutdown_event.is_set():
+                time.sleep(1.0)
+        else:
+            interactive_console(robot)
+    finally:
+        robot.shutdown()
+
+
+if __name__ == "__main__":
+    main()

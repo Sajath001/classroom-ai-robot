@@ -1,0 +1,62 @@
+{
+  "220 ohm resistor": {
+    "shelf": "Shelf A1",
+    "qty": 48,
+    "drive_sec": 2.5
+  },
+  "1k ohm resistor": {
+    "shelf": "Shelf A1",
+    "qty": 50,
+    "drive_sec": 2.5
+  },
+  "10k ohm resistor": {
+    "shelf": "Shelf A1",
+    "qty": 40,
+    "drive_sec": 2.5
+  },
+  "red led": {
+    "shelf": "Shelf A2",
+    "qty": 29,
+    "drive_sec": 2.8
+  },
+  "green led": {
+    "shelf": "Shelf A2",
+    "qty": 30,
+    "drive_sec": 2.8
+  },
+  "breadboard": {
+    "shelf": "Shelf B1",
+    "qty": 15,
+    "drive_sec": 3.2
+  },
+  "jumper wires": {
+    "shelf": "Shelf B2",
+    "qty": 100,
+    "drive_sec": 3.2
+  },
+  "arduino uno": {
+    "shelf": "Shelf C1",
+    "qty": 10,
+    "drive_sec": 3.6
+  },
+  "esp32": {
+    "shelf": "Shelf C1",
+    "qty": 10,
+    "drive_sec": 3.6
+  },
+  "ultrasonic sensor": {
+    "shelf": "Shelf C2",
+    "qty": 12,
+    "drive_sec": 3.8
+  },
+  "multimeter": {
+    "shelf": "Shelf D1",
+    "qty": 6,
+    "drive_sec": 4.0
+  },
+  "servo motor": {
+    "shelf": "Shelf C3",
+    "qty": 15,
+    "drive_sec": 3.8
+  }
+}
