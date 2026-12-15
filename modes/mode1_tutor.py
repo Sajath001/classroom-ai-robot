@@ -160,8 +160,9 @@ class TutorMode(BaseMode):
                 return
 
             heard = self.ctx.audio.listen(
-                prompt_hint=f"Question on Point {idx + 1}? ('repeat', 'skip', 'stop', or Enter)",
-                timeout=4.0,
+                prompt_hint=f"Question in Tamil/English on Point {idx + 1}? ('repeat', 'skip', 'stop', or Enter)",
+                timeout=4.5,
+                gemini_client=self.ctx.gemini,
             )
             if heard:
                 low = heard.lower()
@@ -202,7 +203,11 @@ class TutorMode(BaseMode):
                 "That concludes today's points. Do you have any final questions?",
                 blocking=True,
             )
-            final_q = self.ctx.audio.listen(prompt_hint="Final student question", timeout=5.0)
+            final_q = self.ctx.audio.listen(
+                prompt_hint="Final student question (Tamil or English)",
+                timeout=5.0,
+                gemini_client=self.ctx.gemini,
+            )
             if final_q and not any(w in final_q.lower() for w in ("no", "none", "exit", "stop")):
                 self._answer_student_question(
                     course_title, topic, "; ".join(key_points), final_q
@@ -227,14 +232,23 @@ class TutorMode(BaseMode):
     def _answer_student_question(
         self, course: str, topic: str, context_point: str, question: str
     ) -> None:
-        self.logger.info("Answering student question: %s", question)
-        reply = self.ctx.gemini.generate_text(
-            prompt=(
-                f"Course: {course}\nCurrent Topic: {topic}\nLesson Context: {context_point}\n"
-                f"Student Question: {question}\n"
-                "Answer clearly in 2-3 spoken sentences suitable for a classroom robot."
-            ),
-            system_instruction="You are an articulate, helpful classroom AI teaching robot.",
+        self.logger.info("Answering bilingual student question: %s", question)
+        result = self.ctx.gemini.ask_bilingual_with_research(
+            question=question,
+            course_context=f"Course: {course}\nCurrent Topic: {topic}\nLesson Point: {context_point}",
             memory=self._memory,
         )
-        self.ctx.audio.speak(reply, blocking=True)
+        reply = result["answer"]
+        reply_lang = result["reply_language"]
+        self.ctx.audio.speak(reply, blocking=True, language=reply_lang)
+        self.ctx.cloud.upload_qa_history(
+            {
+                "mode": self.NAME,
+                "topic": topic,
+                "question": result.get("transcript", question),
+                "detected_lang": result.get("detected_language", "en"),
+                "reply_lang": reply_lang,
+                "researched": result.get("researched", False),
+                "answer": reply,
+            }
+        )

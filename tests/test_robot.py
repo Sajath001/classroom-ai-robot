@@ -82,6 +82,12 @@ class TestAudioPriorityQueue(unittest.TestCase):
         finally:
             audio.close()
 
+    def test_tamil_script_detection(self) -> None:
+        from core.audio import detect_text_language
+
+        self.assertEqual(detect_text_language("வணக்கம் மாணவர்களே"), "ta")
+        self.assertEqual(detect_text_language("Hello students, what is PWM?"), "en")
+
 
 class TestOptionalVisionAndCloud(unittest.TestCase):
     def test_cloud_config_clamping(self) -> None:
@@ -91,13 +97,25 @@ class TestOptionalVisionAndCloud(unittest.TestCase):
             self.skipTest("requests not installed in base Python")
 
         CloudSyncManager._apply_motion_config(
-            {"default_drive_speed": 99.0, "head_lift_up_sec": -5.0}
+            {
+                "default_drive_speed": 99.0,
+                "head_lift_up_sec": -5.0,
+                "language_mode": "tamil",
+                "tamil_voice": "ta-IN-ValluvarNeural",
+                "enable_research": False,
+            }
         )
         self.assertEqual(config.MOTION.default_drive_speed, 1.0)
         self.assertEqual(config.MOTION.head_lift_up_sec, 0.2)
+        self.assertEqual(config.AUDIO.language_mode, "tamil")
+        self.assertEqual(config.AUDIO.tamil_voice, "ta-IN-ValluvarNeural")
+        self.assertFalse(config.AUDIO.enable_research)
         # Restore defaults
         config.MOTION.default_drive_speed = 0.65
         config.MOTION.head_lift_up_sec = 2.5
+        config.AUDIO.language_mode = "auto"
+        config.AUDIO.tamil_voice = "ta-IN-PallaviNeural"
+        config.AUDIO.enable_research = True
 
     def test_camera_and_gemini_mock(self) -> None:
         try:
@@ -120,6 +138,17 @@ class TestOptionalVisionAndCloud(unittest.TestCase):
         mem = ConversationMemory()
         sched = gem.generate_json("Convert this syllabus into a schedule", memory=mem)
         self.assertIn("days", sched)
+
+        # Bilingual Tamil, Tanglish & English Q&A checks
+        ta_res = gem.ask_bilingual_with_research("PWM என்றால் என்ன?", memory=mem)
+        self.assertEqual(ta_res["reply_language"], "ta")
+        self.assertTrue(ta_res["researched"])
+
+        tanglish_res = gem.ask_bilingual_with_research("LED burn aagama irukka enna pannanum?")
+        self.assertEqual(tanglish_res["reply_language"], "ta")
+
+        en_res = gem.ask_bilingual_with_research("What is Ohm's Law?")
+        self.assertEqual(en_res["reply_language"], "en")
 
 
 if __name__ == "__main__":

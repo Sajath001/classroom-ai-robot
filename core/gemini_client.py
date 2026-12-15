@@ -251,6 +251,224 @@ class GeminiClient:
         return json.loads(cleaned)
 
     # -------------------------------------------------------------------------
+    # Bilingual Tamil / English / Tanglish Audio STT & Research Q&A (Phase 1)
+    # -------------------------------------------------------------------------
+    def transcribe_audio(
+        self, audio_bytes: bytes, mime_type: str = "audio/wav"
+    ) -> dict[str, str]:
+        """Transcribe Tamil, Indian English, or Tanglish speech directly via Gemini."""
+        if self.mock_mode:
+            return {"text": "PWM என்றால் என்ன?", "language": "ta"}
+
+        audio_part = self._types.Part.from_bytes(data=audio_bytes, mime_type=mime_type)
+        prompt = (
+            "Listen to this classroom student audio (it may be Tamil, Indian English, or Tanglish). "
+            "Transcribe accurately in the spoken language (use Tamil script for Tamil speech, "
+            "English for English speech). Return strictly JSON: "
+            '{"text": str, "language": "ta|en|tanglish"}'
+        )
+        gen_config = self._types.GenerateContentConfig(
+            temperature=0.1,
+            response_mime_type="application/json",
+        )
+        raw = self._call_with_retry(
+            lambda: self._client.models.generate_content(
+                model=self.model,
+                contents=[audio_part, prompt],
+                config=gen_config,
+            )
+        )
+        try:
+            data = json.loads(raw)
+            return {
+                "text": str(data.get("text", "")).strip(),
+                "language": str(data.get("language", "en")).lower(),
+            }
+        except Exception:
+            return {"text": raw.strip(), "language": "en"}
+
+    def ask_bilingual_with_research(
+        self,
+        question: str = "",
+        course_context: str = "",
+        language_mode: Optional[str] = None,
+        enable_research: Optional[bool] = None,
+        memory: Optional[ConversationMemory] = None,
+        audio_bytes: Optional[bytes] = None,
+    ) -> dict[str, Any]:
+        """
+        Analyze a student's question (Tamil, English, or Tanglish), research with
+        Google Search Grounding if needed, and return a clear spoken answer in
+        Tamil or English.
+        """
+        mode = (language_mode or config.AUDIO.language_mode or "auto").strip().lower()
+        do_research = (
+            config.AUDIO.enable_research if enable_research is None else enable_research
+        )
+
+        if self.mock_mode:
+            return self._mock_bilingual_research(question, mode, do_research)
+
+        if mode == "tamil":
+            lang_rule = (
+                "Always reply in natural, clear spoken Tamil (தமிழ்) script. "
+                "Keep standard engineering terms (PWM, GPIO, LED, Voltage, Resistor) clear."
+            )
+        elif mode == "english":
+            lang_rule = "Always reply in clear, student-friendly Indian English."
+        else:
+            lang_rule = (
+                "Detect whether the student spoke/wrote Tamil, Tanglish (Tamil words in English letters), "
+                "or English. If Tamil or Tanglish, reply in natural spoken Tamil (தமிழ்) script "
+                "(keeping technical terms simple). If English, reply in Indian English."
+            )
+
+        hist_block = memory.format_context() if memory else ""
+        sys_inst = (
+            "You are a warm, knowledgeable bilingual (Tamil + English) classroom & robotics AI assistant. "
+            "First analyze what the student is asking, research accurate facts if needed, "
+            "then explain clearly in 2-4 concise spoken sentences suitable for Text-to-Speech. "
+            f"{lang_rule}"
+        )
+
+        prompt = (
+            f"{hist_block}"
+            f"COURSE / LESSON CONTEXT:\n{course_context or 'General STEM / Robotics / Electronics'}\n\n"
+            f"STUDENT QUESTION: {question or '[Listen to attached student audio]'}\n\n"
+            "Respond using EXACTLY these tagged lines:\n"
+            "DETECTED_LANG: ta or en\n"
+            "REPLY_LANG: ta or en\n"
+            "RESEARCHED: true or false\n"
+            "TRANSCRIPT: <student question text>\n"
+            "ANSWER: <2-4 concise spoken sentences in REPLY_LANG>"
+        )
+
+        contents: Any = prompt
+        if audio_bytes:
+            audio_part = self._types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav")
+            contents = [audio_part, prompt]
+
+        cfg_kwargs: dict[str, Any] = {
+            "temperature": 0.35,
+            "system_instruction": sys_inst,
+        }
+        if do_research:
+            cfg_kwargs["tools"] = [
+                self._types.Tool(google_search=self._types.GoogleSearch())
+            ]
+
+        gen_config = self._types.GenerateContentConfig(**cfg_kwargs)
+        try:
+            raw = self._call_with_retry(
+                lambda: self._client.models.generate_content(
+                    model=self.model,
+                    contents=contents,
+                    config=gen_config,
+                )
+            )
+        except Exception as exc:
+            # Retry without search tool if project quota/model rejects grounding tool
+            if do_research:
+                logger.warning("Research grounding failed (%s); retrying direct Gemini.", exc)
+                cfg_kwargs.pop("tools", None)
+                gen_config = self._types.GenerateContentConfig(**cfg_kwargs)
+                raw = self._call_with_retry(
+                    lambda: self._client.models.generate_content(
+                        model=self.model,
+                        contents=contents,
+                        config=gen_config,
+                    )
+                )
+            else:
+                raise
+
+        parsed = self._parse_bilingual_tags(raw, fallback_question=question, mode=mode)
+        if memory is not None:
+            memory.add("Student", parsed["transcript"] or question)
+            memory.add("Robot", parsed["answer"])
+        return parsed
+
+    @staticmethod
+    def _parse_bilingual_tags(raw: str, fallback_question: str, mode: str) -> dict[str, Any]:
+        detected_lang = "en"
+        reply_lang = "ta" if mode == "tamil" else "en"
+        researched = False
+        transcript = fallback_question
+        answer_lines: list[str] = []
+        in_answer = False
+
+        for line in raw.splitlines():
+            stripped = line.strip()
+            upper = stripped.upper()
+            if upper.startswith("DETECTED_LANG:"):
+                val = stripped.split(":", 1)[1].strip().lower()
+                detected_lang = "ta" if "ta" in val else "en"
+            elif upper.startswith("REPLY_LANG:"):
+                val = stripped.split(":", 1)[1].strip().lower()
+                reply_lang = "ta" if "ta" in val else "en"
+            elif upper.startswith("RESEARCHED:"):
+                val = stripped.split(":", 1)[1].strip().lower()
+                researched = val.startswith("true") or val.startswith("yes")
+            elif upper.startswith("TRANSCRIPT:"):
+                transcript = stripped.split(":", 1)[1].strip() or fallback_question
+            elif upper.startswith("ANSWER:"):
+                in_answer = True
+                first_part = stripped.split(":", 1)[1].strip()
+                if first_part:
+                    answer_lines.append(first_part)
+            elif in_answer:
+                answer_lines.append(stripped)
+
+        answer = " ".join(answer_lines).strip() or raw.strip()
+        if any("\u0b80" <= ch <= "\u0bff" for ch in answer):
+            reply_lang = "ta"
+
+        return {
+            "detected_language": detected_lang,
+            "reply_language": reply_lang,
+            "researched": researched,
+            "transcript": transcript,
+            "answer": answer,
+        }
+
+    @staticmethod
+    def _mock_bilingual_research(
+        question: str, mode: str, do_research: bool
+    ) -> dict[str, Any]:
+        q = (question or "").strip()
+        q_low = q.lower()
+        has_tamil_script = any("\u0b80" <= ch <= "\u0bff" for ch in q)
+        tanglish_hints = ("enna", "epdi", "eppadi", "panna", "aagum", "sollu", "irukku", "podanum")
+        is_tanglish = any(tok in q_low for tok in tanglish_hints)
+        detected = "ta" if (has_tamil_script or is_tanglish) else "en"
+
+        if mode == "tamil":
+            reply_lang = "ta"
+        elif mode == "english":
+            reply_lang = "en"
+        else:
+            reply_lang = detected
+
+        if reply_lang == "ta":
+            answer = (
+                "நல்ல கேள்வி! Raspberry Pi 5-ல் GPIO பின்கள் 3.3 Volt-ல் இயங்கும். "
+                "PWM மூலம் மின்சாரத்தை வேகமாக On மற்றும் Off செய்து மோட்டார் வேகத்தை பாதுகாப்பாக கட்டுப்படுத்தலாம்."
+            )
+        else:
+            answer = (
+                "Great question! On a Raspberry Pi 5, GPIO pins run at 3.3 volts, "
+                "and PWM controls motor speed smoothly by rapidly switching power on and off."
+            )
+
+        return {
+            "detected_language": detected,
+            "reply_language": reply_lang,
+            "researched": bool(do_research),
+            "transcript": q or "What is PWM?",
+            "answer": answer,
+        }
+
+    # -------------------------------------------------------------------------
     # Intelligent Offline Mock Responses (for zero-key PC simulation testing)
     # -------------------------------------------------------------------------
     @staticmethod

@@ -158,14 +158,18 @@ CAMERA = CameraConfig()
 # =============================================================================
 # AUDIO (STT & TTS) CONFIGURATION
 # =============================================================================
-@dataclass(frozen=True)
+@dataclass
 class AudioConfig:
-    tts_engine: str = os.getenv("TTS_ENGINE", "pyttsx3")  # "pyttsx3" | "edge-tts" | "espeak" | "console"
+    tts_engine: str = os.getenv("TTS_ENGINE", "edge-tts")  # "edge-tts" | "pyttsx3" | "espeak" | "console"
     tts_rate: int = 165
     tts_volume: float = 0.95
-    edge_tts_voice: str = os.getenv("EDGE_TTS_VOICE", "en-US-AriaNeural")
-    stt_engine: str = os.getenv("STT_ENGINE", "google")  # "google" | "sphinx" | "console"
-    stt_language: str = os.getenv("STT_LANGUAGE", "en-US")
+    language_mode: str = os.getenv("LANGUAGE_MODE", "auto")  # "auto" | "tamil" | "english"
+    tamil_voice: str = os.getenv("TAMIL_VOICE", "ta-IN-PallaviNeural")
+    english_voice: str = os.getenv("ENGLISH_VOICE", "en-IN-NeerjaNeural")
+    edge_tts_voice: str = os.getenv("EDGE_TTS_VOICE", "en-IN-NeerjaNeural")
+    enable_research: bool = _env_bool("ENABLE_RESEARCH", True)
+    stt_engine: str = os.getenv("STT_ENGINE", "google")  # "google" | "gemini" | "sphinx" | "console"
+    stt_language: str = os.getenv("STT_LANGUAGE", "en-IN")
     stt_timeout_sec: float = 6.0
     stt_phrase_limit_sec: float = 12.0
 

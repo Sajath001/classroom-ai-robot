@@ -267,6 +267,10 @@ class ClassroomRobotController:
                 "uptime_sec": round(time.monotonic() - self._start_time, 1),
                 "motors": self.motors.get_status(),
                 "gemini_mock": self.gemini.mock_mode,
+                "language_mode": config.AUDIO.language_mode,
+                "tamil_voice": config.AUDIO.tamil_voice,
+                "english_voice": config.AUDIO.english_voice,
+                "enable_research": config.AUDIO.enable_research,
             }
             self.cloud.upload_status(status)
             self._shutdown_event.wait(config.TELEMETRY_INTERVAL_SEC)

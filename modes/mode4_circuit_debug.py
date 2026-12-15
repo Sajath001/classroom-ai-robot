@@ -46,8 +46,9 @@ class CircuitDebugMode(BaseMode):
         )
 
         symptom = self.ctx.audio.listen(
-            prompt_hint="Describe circuit issue (e.g. 'My LED is not lighting up')",
+            prompt_hint="Describe circuit issue in Tamil or English (e.g. 'My LED is not lighting up')",
             timeout=8.0,
+            gemini_client=self.ctx.gemini,
         )
         if self.stop_event.is_set():
             return

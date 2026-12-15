@@ -226,6 +226,13 @@ class CloudSyncManager:
         }
         self._enqueue_upload("PUSH", "robot/circuit_debug", payload, critical=False)
 
+    def upload_qa_history(self, qa_data: Dict[str, Any]) -> None:
+        payload = {
+            **qa_data,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        self._enqueue_upload("PUSH", "robot/qa_history", payload, critical=False)
+
     # -------------------------------------------------------------------------
     # Background Listener & Async Upload Worker
     # -------------------------------------------------------------------------
@@ -327,6 +334,22 @@ class CloudSyncManager:
                     logger.info("Cloud config updated: MOTION.%s = %s", key, clamped)
                 except (TypeError, ValueError):
                     logger.warning("Ignoring invalid cloud config value for %s: %r", key, cfg[key])
+
+        # Bilingual Voice & Research Settings (Phase 1)
+        if "language_mode" in cfg:
+            lang = str(cfg["language_mode"]).strip().lower()
+            if lang in ("auto", "tamil", "english"):
+                config.AUDIO.language_mode = lang
+                logger.info("Cloud config updated: AUDIO.language_mode = %s", lang)
+        if "tamil_voice" in cfg and str(cfg["tamil_voice"]).startswith("ta-"):
+            config.AUDIO.tamil_voice = str(cfg["tamil_voice"]).strip()
+            logger.info("Cloud config updated: AUDIO.tamil_voice = %s", config.AUDIO.tamil_voice)
+        if "english_voice" in cfg and str(cfg["english_voice"]).startswith("en-"):
+            config.AUDIO.english_voice = str(cfg["english_voice"]).strip()
+            logger.info("Cloud config updated: AUDIO.english_voice = %s", config.AUDIO.english_voice)
+        if "enable_research" in cfg:
+            config.AUDIO.enable_research = bool(cfg["enable_research"])
+            logger.info("Cloud config updated: AUDIO.enable_research = %s", config.AUDIO.enable_research)
 
     def stop(self) -> None:
         self._stop_event.set()
