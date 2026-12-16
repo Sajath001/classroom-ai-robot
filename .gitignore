@@ -1,29 +1,26 @@
-# Environment & Secrets (NEVER commit API keys or Firebase credentials)
+# Environment & Secrets
 .env
+**/.env
 *service-account*.json
 *firebase*adminsdk*.json
 
 # Python Virtual Environments & Bytecode
 .venv/
+**/.venv/
 venv/
 __pycache__/
+**/__pycache__/
 *.py[cod]
-*.egg-info/
 
-# Runtime Data & Logs
-data/logs/*.log
-data/logs/*.csv
-data/logs/*.jpg
-data/logs/*.jsonl
-data/logs/*.mp3
-data/logs/head_state.json
-data/syllabus/daily_schedule.json
-data/syllabus/tutor_progress.json
-data/student_faces/*.jpg
-data/student_faces/*.npy
+# Android Build & Local SDK Config
+robot_android_app/.gradle/
+robot_android_app/build/
+robot_android_app/app/build/
+robot_android_app/local.properties
+robot_android_app/.idea/
+*.iml
 
-# OS / Editor
+# Runtime Logs & Temporary Files
+MUJOCO_LOG.TXT
 .DS_Store
 Thumbs.db
-.vscode/
-.idea/

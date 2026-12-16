@@ -1,0 +1,228 @@
+<mujoco model="classroom_robot_v2">
+  <compiler angle="radian" meshdir="meshes" texturedir="textures" autolimits="true"/>
+
+  <default>
+    <default class="classroom_robot_v2">
+      <joint damping="0.1" armature="0.01" frictionloss="0.05"/>
+      <default class="visual">
+        <geom group="2" type="mesh" contype="0" conaffinity="0" density="0" mass="0"/>
+      </default>
+      <default class="collision">
+        <geom group="3" type="mesh" contype="1" conaffinity="1" condim="4"
+              friction="0.7 0.02 0.005" solref="0.005 1" solimp="0.95 0.99 0.001"
+              margin="0" rgba="0.20 0.75 0.35 0.50"/>
+      </default>
+    </default>
+  </default>
+
+  <asset>
+    <texture name="pvc_body_basecolor" type="2d" file="pvc_body_basecolor.png" colorspace="sRGB"/>
+    <texture name="pvc_body_roughness" type="2d" file="pvc_body_roughness.png" colorspace="linear"/>
+    <texture name="pvc_body_metallic" type="2d" file="pvc_body_metallic.png" colorspace="linear"/>
+    <texture name="pvc_body_normal" type="2d" file="pvc_body_normal.png" colorspace="linear"/>
+
+    <texture name="pvc_head_basecolor" type="2d" file="pvc_head_basecolor.png" colorspace="sRGB"/>
+    <texture name="pvc_head_roughness" type="2d" file="pvc_head_roughness.png" colorspace="linear"/>
+    <texture name="pvc_head_metallic" type="2d" file="pvc_head_metallic.png" colorspace="linear"/>
+    <texture name="pvc_head_normal" type="2d" file="pvc_head_normal.png" colorspace="linear"/>
+
+    <texture name="abs_charcoal_basecolor" type="2d" file="abs_charcoal_basecolor.png" colorspace="sRGB"/>
+    <texture name="abs_charcoal_roughness" type="2d" file="abs_charcoal_roughness.png" colorspace="linear"/>
+    <texture name="abs_charcoal_metallic" type="2d" file="abs_charcoal_metallic.png" colorspace="linear"/>
+    <texture name="abs_charcoal_normal" type="2d" file="abs_charcoal_normal.png" colorspace="linear"/>
+
+    <texture name="visor_glass_basecolor" type="2d" file="visor_glass_basecolor.png" colorspace="sRGB"/>
+    <texture name="visor_glass_roughness" type="2d" file="visor_glass_roughness.png" colorspace="linear"/>
+    <texture name="visor_glass_metallic" type="2d" file="visor_glass_metallic.png" colorspace="linear"/>
+    <texture name="visor_glass_normal" type="2d" file="visor_glass_normal.png" colorspace="linear"/>
+
+    <texture name="brushed_metal_basecolor" type="2d" file="brushed_metal_basecolor.png" colorspace="sRGB"/>
+    <texture name="brushed_metal_roughness" type="2d" file="brushed_metal_roughness.png" colorspace="linear"/>
+    <texture name="brushed_metal_metallic" type="2d" file="brushed_metal_metallic.png" colorspace="linear"/>
+    <texture name="brushed_metal_normal" type="2d" file="brushed_metal_normal.png" colorspace="linear"/>
+
+    <texture name="rubber_tire_basecolor" type="2d" file="rubber_tire_basecolor.png" colorspace="sRGB"/>
+    <texture name="rubber_tire_roughness" type="2d" file="rubber_tire_roughness.png" colorspace="linear"/>
+    <texture name="rubber_tire_metallic" type="2d" file="rubber_tire_metallic.png" colorspace="linear"/>
+    <texture name="rubber_tire_normal" type="2d" file="rubber_tire_normal.png" colorspace="linear"/>
+
+    <texture name="accent_led_basecolor" type="2d" file="accent_led_basecolor.png" colorspace="sRGB"/>
+    <texture name="accent_led_roughness" type="2d" file="accent_led_roughness.png" colorspace="linear"/>
+    <texture name="accent_led_metallic" type="2d" file="accent_led_metallic.png" colorspace="linear"/>
+    <texture name="accent_led_normal" type="2d" file="accent_led_normal.png" colorspace="linear"/>
+    <texture name="accent_led_emissive" type="2d" file="accent_led_emissive.png" colorspace="sRGB"/>
+
+    <material name="pvc_body_mat" rgba="1 1 1 1" roughness="1.0" metallic="1.0">
+      <layer texture="pvc_body_basecolor" role="rgb"/>
+      <layer texture="pvc_body_roughness" role="roughness"/>
+      <layer texture="pvc_body_metallic" role="metallic"/>
+      <layer texture="pvc_body_normal" role="normal"/>
+    </material>
+    <material name="pvc_head_mat" rgba="1 1 1 1" roughness="1.0" metallic="1.0">
+      <layer texture="pvc_head_basecolor" role="rgb"/>
+      <layer texture="pvc_head_roughness" role="roughness"/>
+      <layer texture="pvc_head_metallic" role="metallic"/>
+      <layer texture="pvc_head_normal" role="normal"/>
+    </material>
+    <material name="abs_charcoal_mat" rgba="1 1 1 1" roughness="1.0" metallic="1.0">
+      <layer texture="abs_charcoal_basecolor" role="rgb"/>
+      <layer texture="abs_charcoal_roughness" role="roughness"/>
+      <layer texture="abs_charcoal_metallic" role="metallic"/>
+      <layer texture="abs_charcoal_normal" role="normal"/>
+    </material>
+    <material name="visor_glass_mat" rgba="1 1 1 1" roughness="1.0" metallic="1.0">
+      <layer texture="visor_glass_basecolor" role="rgb"/>
+      <layer texture="visor_glass_roughness" role="roughness"/>
+      <layer texture="visor_glass_metallic" role="metallic"/>
+      <layer texture="visor_glass_normal" role="normal"/>
+    </material>
+    <material name="brushed_metal_mat" rgba="1 1 1 1" roughness="1.0" metallic="1.0">
+      <layer texture="brushed_metal_basecolor" role="rgb"/>
+      <layer texture="brushed_metal_roughness" role="roughness"/>
+      <layer texture="brushed_metal_metallic" role="metallic"/>
+      <layer texture="brushed_metal_normal" role="normal"/>
+    </material>
+    <material name="rubber_tire_mat" rgba="1 1 1 1" roughness="1.0" metallic="1.0">
+      <layer texture="rubber_tire_basecolor" role="rgb"/>
+      <layer texture="rubber_tire_roughness" role="roughness"/>
+      <layer texture="rubber_tire_metallic" role="metallic"/>
+      <layer texture="rubber_tire_normal" role="normal"/>
+    </material>
+    <material name="accent_led_mat" rgba="1 1 1 1" roughness="1.0" metallic="1.0">
+      <layer texture="accent_led_basecolor" role="rgb"/>
+      <layer texture="accent_led_roughness" role="roughness"/>
+      <layer texture="accent_led_metallic" role="metallic"/>
+      <layer texture="accent_led_normal" role="normal"/>
+      <layer texture="accent_led_emissive" role="emissive"/>
+    </material>
+
+    <mesh name="base_skirt_charcoal_vis" file="base_skirt_charcoal_vis.obj" inertia="shell"/>
+    <mesh name="base_cowling_white_vis" file="base_cowling_white_vis.obj" inertia="shell"/>
+    <mesh name="waist_collar_charcoal_vis" file="waist_collar_charcoal_vis.obj" inertia="shell"/>
+    <mesh name="torso_white_vis" file="torso_white_vis.obj" inertia="shell"/>
+    <mesh name="torso_cap_collar_charcoal_vis" file="torso_cap_collar_charcoal_vis.obj" inertia="shell"/>
+    <mesh name="torso_led_vis" file="torso_led_vis.obj" inertia="shell"/>
+    <mesh name="caster_hardware_metal_vis" file="caster_hardware_metal_vis.obj" inertia="shell"/>
+    <mesh name="neck_shroud_charcoal_vis" file="neck_shroud_charcoal_vis.obj" inertia="shell"/>
+    <mesh name="head_shell_white_vis" file="head_shell_white_vis.obj" inertia="shell"/>
+    <mesh name="head_visor_vis" file="head_visor_vis.obj" inertia="shell"/>
+    <mesh name="camera_bezel_metal_vis" file="camera_bezel_metal_vis.obj" inertia="shell"/>
+    <mesh name="left_wheel_tire_vis" file="left_wheel_tire_vis.obj" inertia="shell"/>
+    <mesh name="right_wheel_tire_vis" file="right_wheel_tire_vis.obj" inertia="shell"/>
+    <mesh name="front_caster_tire_vis" file="front_caster_tire_vis.obj" inertia="shell"/>
+    <mesh name="rear_caster_yoke_metal_vis" file="rear_caster_yoke_metal_vis.obj" inertia="shell"/>
+    <mesh name="rear_caster_tire_vis" file="rear_caster_tire_vis.obj" inertia="shell"/>
+
+    <mesh name="base_skirt_front_col" file="base_skirt_front_col.obj" maxhullvert="64"/>
+    <mesh name="base_skirt_rear_col" file="base_skirt_rear_col.obj" maxhullvert="64"/>
+    <mesh name="base_cowling_low_col" file="base_cowling_low_col.obj" maxhullvert="64"/>
+    <mesh name="base_cowling_mid_col" file="base_cowling_mid_col.obj" maxhullvert="64"/>
+    <mesh name="base_cowling_top_col" file="base_cowling_top_col.obj" maxhullvert="64"/>
+    <mesh name="torso_main_col" file="torso_main_col.obj" maxhullvert="64"/>
+    <mesh name="torso_cap_slab_col" file="torso_cap_slab_col.obj" maxhullvert="64"/>
+    <mesh name="torso_rear_shoulder_col" file="torso_rear_shoulder_col.obj" maxhullvert="64"/>
+    <mesh name="torso_collar_col" file="torso_collar_col.obj" maxhullvert="64"/>
+    <mesh name="neck_shroud_col" file="neck_shroud_col.obj" maxhullvert="64"/>
+    <mesh name="head_pod_low_col" file="head_pod_low_col.obj" maxhullvert="64"/>
+    <mesh name="head_pod_high_col" file="head_pod_high_col.obj" maxhullvert="64"/>
+  </asset>
+
+  <worldbody>
+    <body name="classroom_robot_v2" childclass="classroom_robot_v2">
+      <geom name="base_skirt_charcoal_vis" class="visual" mesh="base_skirt_charcoal_vis" material="abs_charcoal_mat"/>
+      <geom name="base_cowling_white_vis" class="visual" mesh="base_cowling_white_vis" material="pvc_body_mat"/>
+      <geom name="waist_collar_charcoal_vis" class="visual" mesh="waist_collar_charcoal_vis" material="abs_charcoal_mat"/>
+      <geom name="torso_white_vis" class="visual" mesh="torso_white_vis" material="pvc_body_mat"/>
+      <geom name="torso_cap_collar_charcoal_vis" class="visual" mesh="torso_cap_collar_charcoal_vis" material="abs_charcoal_mat"/>
+      <geom name="torso_led_vis" class="visual" mesh="torso_led_vis" material="accent_led_mat"/>
+      <geom name="caster_hardware_metal_vis" class="visual" mesh="caster_hardware_metal_vis" material="brushed_metal_mat"/>
+
+      <geom name="base_skirt_front_col" class="collision" mesh="base_skirt_front_col" mass="1.76642"/>
+      <geom name="base_skirt_rear_col" class="collision" mesh="base_skirt_rear_col" mass="2.23358"/>
+      <geom name="front_caster_bracket_col" class="collision" type="box" pos="0.142 0 0.022" size="0.015 0.012 0.009" mass="0.04000"/>
+      <geom name="base_cowling_low_col" class="collision" mesh="base_cowling_low_col" mass="0.41958" rgba="0.25 0.55 0.90 0.45"/>
+      <geom name="base_cowling_mid_col" class="collision" mesh="base_cowling_mid_col" mass="0.39255" rgba="0.25 0.55 0.90 0.45"/>
+      <geom name="base_cowling_top_col" class="collision" mesh="base_cowling_top_col" mass="0.33788" rgba="0.25 0.55 0.90 0.45"/>
+      <geom name="torso_main_col" class="collision" mesh="torso_main_col" mass="1.65742" rgba="0.20 0.75 0.60 0.45"/>
+      <geom name="torso_cap_slab_col" class="collision" mesh="torso_cap_slab_col" mass="0.07269" rgba="0.20 0.75 0.60 0.45"/>
+      <geom name="torso_rear_shoulder_col" class="collision" mesh="torso_rear_shoulder_col" mass="0.16837" rgba="0.20 0.75 0.60 0.45"/>
+      <geom name="torso_collar_col" class="collision" mesh="torso_collar_col" mass="0.25152" rgba="0.25 0.55 0.90 0.45"/>
+
+      <body name="left_wheel" pos="0 0.145 0.062">
+        <joint name="left_wheel_joint" type="hinge" axis="0 1 0" damping="0.35" armature="0.04"/>
+        <geom name="left_wheel_tire_vis" class="visual" mesh="left_wheel_tire_vis" material="rubber_tire_mat"/>
+        <geom name="left_wheel_col" class="collision" type="cylinder" size="0.062 0.018"
+              quat="0.707107 0.707107 0 0" condim="6" friction="1.1 0.05 0.02" mass="0.35000" rgba="0.90 0.80 0.15 0.55"/>
+      </body>
+
+      <body name="right_wheel" pos="0 -0.145 0.062">
+        <joint name="right_wheel_joint" type="hinge" axis="0 1 0" damping="0.35" armature="0.04"/>
+        <geom name="right_wheel_tire_vis" class="visual" mesh="right_wheel_tire_vis" material="rubber_tire_mat"/>
+        <geom name="right_wheel_col" class="collision" type="cylinder" size="0.062 0.018"
+              quat="0.707107 0.707107 0 0" condim="6" friction="1.1 0.05 0.02" mass="0.35000" rgba="0.90 0.80 0.15 0.55"/>
+      </body>
+
+      <body name="front_caster_wheel" pos="0.142 0 0.015">
+        <joint name="front_caster_joint" type="hinge" axis="0 1 0" damping="0.02" armature="0.002"/>
+        <geom name="front_caster_tire_vis" class="visual" mesh="front_caster_tire_vis" material="rubber_tire_mat"/>
+        <geom name="front_caster_col" class="collision" type="sphere" size="0.015"
+              condim="6" friction="0.7 0.02 0.01" mass="0.08000" rgba="0.90 0.80 0.15 0.55"/>
+      </body>
+
+      <body name="rear_caster_swivel" pos="-0.154 0 0.032">
+        <joint name="rear_caster_swivel_joint" type="hinge" axis="0 0 1" damping="0.05" armature="0.005"/>
+        <geom name="rear_caster_yoke_metal_vis" class="visual" mesh="rear_caster_yoke_metal_vis" material="brushed_metal_mat"/>
+        <geom name="rear_caster_yoke_col" class="collision" type="box" pos="-0.003 0 -0.007" size="0.015 0.013 0.011"
+              mass="0.05000" rgba="0.95 0.55 0.15 0.50"/>
+        <body name="rear_caster_wheel" pos="-0.006 0 -0.017">
+          <joint name="rear_caster_wheel_joint" type="hinge" axis="0 1 0" damping="0.02" armature="0.002"/>
+          <geom name="rear_caster_tire_vis" class="visual" mesh="rear_caster_tire_vis" material="rubber_tire_mat"/>
+          <geom name="rear_caster_col" class="collision" type="sphere" size="0.015"
+                condim="6" friction="0.7 0.02 0.01" mass="0.07000" rgba="0.90 0.80 0.15 0.55"/>
+        </body>
+      </body>
+
+      <body name="head_lift_mast" pos="0 0 0.72">
+        <joint name="head_lift_mast" type="slide" axis="0 0 1" range="-0.14 0.02"
+               frictionloss="24.0" damping="6.0" armature="0.2" solreflimit="0.005 1"
+               solreffriction="0.004 1" solimpfriction="0.99 0.999 0.0001"/>
+        <geom name="neck_shroud_charcoal_vis" class="visual" mesh="neck_shroud_charcoal_vis" material="abs_charcoal_mat"/>
+        <geom name="neck_shroud_col" class="collision" mesh="neck_shroud_col" mass="0.50000" rgba="0.95 0.55 0.15 0.50"/>
+
+        <body name="head_pan_unit" pos="0 0 0.2220">
+          <joint name="head_pan_unit" type="hinge" axis="0 0 1" range="-1.5708 1.5708"
+                 damping="0.4" armature="0.02" frictionloss="0.15" solreflimit="0.005 1"/>
+          <geom name="head_shell_white_vis" class="visual" mesh="head_shell_white_vis" material="pvc_head_mat"/>
+          <geom name="head_visor_vis" class="visual" mesh="head_visor_vis" material="visor_glass_mat"/>
+          <geom name="camera_bezel_metal_vis" class="visual" mesh="camera_bezel_metal_vis" material="brushed_metal_mat"/>
+          <geom name="head_pod_low_col" class="collision" mesh="head_pod_low_col" mass="0.43179" rgba="0.95 0.55 0.15 0.50"/>
+          <geom name="head_pod_high_col" class="collision" mesh="head_pod_high_col" mass="0.41821" rgba="0.95 0.55 0.15 0.50"/>
+          <site name="camera_lens_site" group="4" type="cylinder" pos="0.116 0 0"
+                quat="0.707107 0 0.707107 0" size="0.012 0.003" rgba="0.15 0.80 0.85 0.40"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude name="base_left_wheel" body1="classroom_robot_v2" body2="left_wheel"/>
+    <exclude name="base_right_wheel" body1="classroom_robot_v2" body2="right_wheel"/>
+    <exclude name="base_front_caster" body1="classroom_robot_v2" body2="front_caster_wheel"/>
+    <exclude name="base_rear_swivel" body1="classroom_robot_v2" body2="rear_caster_swivel"/>
+    <exclude name="rear_swivel_wheel" body1="rear_caster_swivel" body2="rear_caster_wheel"/>
+    <exclude name="base_neck_mast" body1="classroom_robot_v2" body2="head_lift_mast"/>
+    <exclude name="base_head_pan" body1="classroom_robot_v2" body2="head_pan_unit"/>
+    <exclude name="mast_head_pan" body1="head_lift_mast" body2="head_pan_unit"/>
+  </contact>
+
+  <actuator>
+    <velocity name="left_wheel_act" joint="left_wheel_joint" kv="2.0" ctrllimited="true" ctrlrange="-15.0 15.0" forcelimited="true" forcerange="-8.0 8.0"/>
+    <velocity name="right_wheel_act" joint="right_wheel_joint" kv="2.0" ctrllimited="true" ctrlrange="-15.0 15.0" forcelimited="true" forcerange="-8.0 8.0"/>
+    <velocity name="head_lift_act" joint="head_lift_mast" kv="150.0" ctrllimited="true" ctrlrange="-0.3 0.3" forcelimited="true" forcerange="-80.0 80.0"/>
+    <position name="head_pan_act" joint="head_pan_unit" kp="15.0" kv="2.0" ctrllimited="true" ctrlrange="-1.5708 1.5708" forcelimited="true" forcerange="-10.0 10.0"/>
+  </actuator>
+
+  <sensor>
+    <subtreecom name="classroom_robot_v2_com" body="classroom_robot_v2"/>
+  </sensor>
+</mujoco>

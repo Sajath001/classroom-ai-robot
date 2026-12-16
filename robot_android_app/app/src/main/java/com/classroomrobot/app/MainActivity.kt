@@ -1,0 +1,192 @@
+package com.classroomrobot.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.classroomrobot.app.model.RobotMode
+import com.classroomrobot.app.model.UserRole
+import com.classroomrobot.app.ui.screens.*
+import com.classroomrobot.app.ui.theme.ClassroomRobotTheme
+import com.classroomrobot.app.ui.theme.CrimsonAlert
+import com.classroomrobot.app.viewmodel.RobotViewModel
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            ClassroomRobotTheme {
+                ClassroomRobotApp()
+            }
+        }
+    }
+}
+
+private enum class AppTab(val label: String) {
+    HOME("Control"),
+    DRIVE("Drive"),
+    CLASSROOM("Classroom"),
+    LAB("Lab & Alerts"),
+    SETTINGS("Config")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
+    val uiState by vm.uiState.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var selectedTab by remember { mutableStateOf(AppTab.HOME) }
+
+    LaunchedEffect(uiState.toastMessage) {
+        uiState.toastMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+            vm.clearToast()
+        }
+    }
+
+    if (!uiState.isLoggedIn) {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            LoginScreen(
+                initialConnection = uiState.connection,
+                onSignIn = { role, demo, url, token ->
+                    selectedTab = AppTab.HOME
+                    vm.signIn(role, demo, url, token)
+                }
+            )
+        }
+        return
+    }
+
+    val visibleTabs = if (uiState.userRole == UserRole.TEACHER) {
+        AppTab.entries
+    } else {
+        listOf(AppTab.HOME, AppTab.CLASSROOM)
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Classroom AI Robot", fontWeight = FontWeight.Bold)
+                        Text(
+                            uiState.userRole.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { vm.refreshNow() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
+                    IconButton(onClick = { vm.signOut() }) {
+                        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Switch Role")
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            if (uiState.userRole == UserRole.TEACHER) {
+                ExtendedFloatingActionButton(
+                    onClick = { vm.triggerMode(RobotMode.EMERGENCY_STOP) },
+                    containerColor = CrimsonAlert,
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                    icon = { Icon(Icons.Default.Warning, contentDescription = "Emergency Stop") },
+                    text = { Text("E-STOP", fontWeight = FontWeight.Bold) }
+                )
+            }
+        },
+        bottomBar = {
+            NavigationBar {
+                visibleTabs.forEach { tab ->
+                    val icon = when (tab) {
+                        AppTab.HOME -> Icons.Default.Home
+                        AppTab.DRIVE -> Icons.Default.PlayArrow
+                        AppTab.CLASSROOM -> Icons.Default.Star
+                        AppTab.LAB -> Icons.Default.Warning
+                        AppTab.SETTINGS -> Icons.Default.Settings
+                    }
+                    NavigationBarItem(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        icon = { Icon(icon, contentDescription = tab.label) },
+                        label = { Text(tab.label, maxLines = 1) }
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+            uiState.errorMessage?.let { err ->
+                Surface(color = CrimsonAlert.copy(alpha = 0.2f), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Sync error: $err",
+                        color = CrimsonAlert,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
+            uiState.unreadAlertBanner?.let { alert ->
+                AlertDialog(
+                    onDismissRequest = { vm.dismissAlertBanner() },
+                    title = { Text("Exam Malpractice Alert!", color = CrimsonAlert, fontWeight = FontWeight.Bold) },
+                    text = { Text("${alert.cvReason}\n\nAI: ${alert.aiVerification}") },
+                    confirmButton = {
+                        Button(onClick = {
+                            vm.dismissAlertBanner()
+                            selectedTab = AppTab.LAB
+                        }) { Text("Inspect Alert") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { vm.dismissAlertBanner() }) { Text("Dismiss") }
+                    }
+                )
+            }
+
+            when (selectedTab) {
+                AppTab.HOME -> ControlHomeScreen(
+                    uiState = uiState,
+                    onTriggerMode = vm::triggerMode,
+                    onSelectLanguage = vm::setLanguageMode
+                )
+                AppTab.DRIVE -> ManualDriveScreen(
+                    uiState = uiState,
+                    onStartDrive = vm::startManualDrive,
+                    onStopDrive = vm::stopManualDrive,
+                    onSpeedChange = vm::setDriveSpeed,
+                    onHeadLift = vm::sendHeadLift,
+                    onPanChange = vm::setPanAngle
+                )
+                AppTab.CLASSROOM -> ClassroomHubScreen(
+                    uiState = uiState,
+                    onUploadSyllabus = vm::uploadSyllabus,
+                    onDateChange = vm::setAttendanceDate,
+                    onAskQuestion = vm::sendStudentQuestion,
+                    onBuildCsv = vm::buildAttendanceCsv
+                )
+                AppTab.LAB -> LabSecurityScreen(uiState = uiState)
+                AppTab.SETTINGS -> CalibrationLogsScreen(
+                    uiState = uiState,
+                    onSaveConfig = vm::saveConfig,
+                    onUpdateConnection = vm::updateConnection,
+                    onSignOut = vm::signOut
+                )
+            }
+        }
+    }
+}
