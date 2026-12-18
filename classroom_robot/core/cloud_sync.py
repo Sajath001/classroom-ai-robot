@@ -485,6 +485,8 @@ class CloudSyncManager:
             "head_lift_down_sec": (0.2, 15.0),
             "servo_step_deg": (5, 90),
             "servo_settle_sec": (0.1, 5.0),
+            "chin_up_angle": (5.0, 60.0),
+            "chin_down_angle": (-60.0, -5.0),
             "lab_bench_drive_sec": (0.5, 30.0),
             "patrol_segment_sec": (0.5, 15.0),
             "manual_drive_timeout_sec": (0.5, 15.0),

@@ -104,6 +104,9 @@ class PinConfig:
     # 180-degree Pan Servo Motor (SG90 / MG996R signal pin)
     PAN_SERVO_PIN: int = 18
 
+    # Chin / Tilt Servo Motor (SG90 / MG996R signal pin — Chin Up / Chin Down)
+    CHIN_SERVO_PIN: int = 12
+
 
 PINS = PinConfig()
 
@@ -143,6 +146,15 @@ class MotionConfig:
     servo_smooth_step_deg: float = 6.0     # Micro-step for jerk-free camera panning
     servo_smooth_delay_sec: float = 0.02   # Delay per micro-step
     servo_settle_sec: float = 0.5
+
+    # Chin / Tilt servo settings (-45 deg = chin down, 0 = level, +45 = chin up)
+    chin_servo_min_angle: float = -45.0
+    chin_servo_max_angle: float = 45.0
+    chin_up_angle: float = 30.0
+    chin_down_angle: float = -30.0
+    chin_center_angle: float = 0.0
+    chin_servo_min_pulse_width: float = 0.0005
+    chin_servo_max_pulse_width: float = 0.0025
 
     # Lab navigation timed segments (seconds) - calibrate to your room layout
     lab_bench_drive_sec: float = 3.0

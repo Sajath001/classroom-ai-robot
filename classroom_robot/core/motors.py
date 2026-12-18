@@ -58,9 +58,20 @@ class MotorController:
             max_pulse_width=config.MOTION.servo_max_pulse_width,
             initial_angle=0.0,
         )
+        self.chin_servo: ServoDevice = hal.create_angular_servo(
+            name="chin_servo",
+            pin=config.PINS.CHIN_SERVO_PIN,
+            min_angle=config.MOTION.chin_servo_min_angle,
+            max_angle=config.MOTION.chin_servo_max_angle,
+            min_pulse_width=config.MOTION.chin_servo_min_pulse_width,
+            max_pulse_width=config.MOTION.chin_servo_max_pulse_width,
+            initial_angle=config.MOTION.chin_center_angle,
+        )
 
         self.head_state: str = self._load_head_state()
         self.current_pan_angle: float = 0.0
+        self.current_chin_angle: float = config.MOTION.chin_center_angle
+        self.chin_state: str = "CENTER"
         self.on_head_state_change: Optional[Callable[[str], None]] = None
 
     # -------------------------------------------------------------------------
@@ -373,11 +384,81 @@ class MotorController:
             self.center_head(stop_event=stop_event)
 
     # -------------------------------------------------------------------------
+    # Chin / Tilt Servo (Chin Up / Chin Down / Center)
+    # -------------------------------------------------------------------------
+    def chin_to(
+        self,
+        angle: float,
+        settle_sec: Optional[float] = None,
+        smooth: bool = True,
+        stop_event: Optional[threading.Event] = None,
+    ) -> bool:
+        """Smoothly tilt the chin servo to `angle` within [chin_min, chin_max] degrees."""
+        if self._estop_event.is_set():
+            return False
+        target = max(
+            config.MOTION.chin_servo_min_angle,
+            min(config.MOTION.chin_servo_max_angle, float(angle)),
+        )
+
+        with self._lock:
+            start = self.current_chin_angle
+            delta = target - start
+            step_size = max(1.0, config.MOTION.servo_smooth_step_deg)
+
+            if smooth and abs(delta) > step_size:
+                num_steps = int(abs(delta) / step_size)
+                for i in range(1, num_steps + 1):
+                    if self._estop_event.is_set() or (stop_event and stop_event.is_set()):
+                        return False
+                    inter = start + delta * (i / num_steps)
+                    self.chin_servo.angle = inter
+                    self.current_chin_angle = inter
+                    time.sleep(config.MOTION.servo_smooth_delay_sec)
+
+            self.chin_servo.angle = target
+            self.current_chin_angle = target
+            if target > 5.0:
+                self.chin_state = "UP"
+            elif target < -5.0:
+                self.chin_state = "DOWN"
+            else:
+                self.chin_state = "CENTER"
+            logger.info("Chin servo positioned at %+.1f° (%s)", target, self.chin_state)
+
+        wait = 0.30 if settle_sec is None else settle_sec
+        return self._interruptible_sleep(wait, stop_event=stop_event)
+
+    def chin_up(
+        self,
+        angle: Optional[float] = None,
+        stop_event: Optional[threading.Event] = None,
+    ) -> bool:
+        """Tilt robot chin UP."""
+        target = config.MOTION.chin_up_angle if angle is None else abs(float(angle))
+        return self.chin_to(target, stop_event=stop_event)
+
+    def chin_down(
+        self,
+        angle: Optional[float] = None,
+        stop_event: Optional[threading.Event] = None,
+    ) -> bool:
+        """Tilt robot chin DOWN."""
+        target = config.MOTION.chin_down_angle if angle is None else -abs(float(angle))
+        return self.chin_to(target, stop_event=stop_event)
+
+    def center_chin(self, stop_event: Optional[threading.Event] = None) -> bool:
+        """Return robot chin servo to neutral level (0°)."""
+        return self.chin_to(config.MOTION.chin_center_angle, stop_event=stop_event)
+
+    # -------------------------------------------------------------------------
     # Telemetry & Cleanup
     # -------------------------------------------------------------------------
     def get_status(self) -> dict[str, object]:
         return {
             "pan_angle_deg": round(self.current_pan_angle, 1),
+            "chin_angle_deg": round(self.current_chin_angle, 1),
+            "chin_state": self.chin_state,
             "estop_active": self._estop_event.is_set(),
             "drive_speed": config.MOTION.default_drive_speed,
             "devices": self._hal.get_device_states(),
@@ -391,3 +472,4 @@ class MotorController:
             self.right_motor.close()
             self.head_lift_motor.close()
             self.pan_servo.close()
+            self.chin_servo.close()

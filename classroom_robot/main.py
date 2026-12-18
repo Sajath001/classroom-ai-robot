@@ -351,6 +351,20 @@ class ClassroomRobotController:
             ).start()
         elif action == "pan" and "angle" in ctrl:
             self.motors.pan_to(float(ctrl["angle"]))
+        elif action == "chin_up":
+            threading.Thread(
+                target=self.motors.chin_up, name="ManualChinUp", daemon=True
+            ).start()
+        elif action == "chin_down":
+            threading.Thread(
+                target=self.motors.chin_down, name="ManualChinDown", daemon=True
+            ).start()
+        elif action == "chin_center":
+            threading.Thread(
+                target=self.motors.center_chin, name="ManualChinCenter", daemon=True
+            ).start()
+        elif action == "chin" and "angle" in ctrl:
+            self.motors.chin_to(float(ctrl["angle"]))
         elif action == "sweep":
             threading.Thread(
                 target=lambda: list(self.motors.sweep_180(return_to_center=True)),
@@ -419,6 +433,9 @@ class ClassroomRobotController:
         for angle in self.motors.sweep_180(step_deg=90, settle_sec=0.1, return_to_center=True):
             frame = self.camera.capture_frame()
             self.logger.info("Captured frame at %.0f°: shape=%s", angle, frame.shape)
+        self.motors.chin_up()
+        self.motors.chin_down()
+        self.motors.center_chin()
         self.motors.lower_head_down(duration_sec=0.3)
         reply = self.gemini.generate_text("Say hello in one sentence.")
         self.logger.info("Gemini test reply: %s", reply)
@@ -447,8 +464,9 @@ def interactive_console(robot: ClassroomRobotController) -> None:
         "  3 | Lab Assistant Mode (Voice Request & Component Delivery)\n"
         "  4 | Circuit Debugger Mode (Vision Analysis & Fix Loop)\n"
         "  5 | Exam Proctor Mode (Hall Patrol & Head-Pose Detection)\n"
-        "  l | Set classroom location (1st Year, 2nd Year, 3rd Year, ...)\n"
-        "  s | Stop current mode (IDLE)\n"
+        "  l  | Set classroom location (1st Year, 2nd Year, 3rd Year, ...)\n"
+        "  cu | Chin UP (tilt servo up)   | cd | Chin DOWN   | cc | Chin Center\n"
+        "  s  | Stop current mode (IDLE)\n"
         "  e | Emergency Stop\n"
         "  t | Run quick hardware/AI self-test\n"
         "  q | Quit\n"
@@ -469,6 +487,12 @@ def interactive_console(robot: ClassroomRobotController) -> None:
             new_loc = input("Enter classroom location (e.g. 1st Year, 2nd Year, 3rd Year): ").strip()
             if new_loc:
                 robot.set_location(new_loc)
+        elif cmd == "cu":
+            robot.motors.chin_up()
+        elif cmd == "cd":
+            robot.motors.chin_down()
+        elif cmd == "cc":
+            robot.motors.center_chin()
         elif cmd == "s":
             robot.transition_to(RobotState.IDLE)
         elif cmd == "e":

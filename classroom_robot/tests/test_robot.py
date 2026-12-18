@@ -66,6 +66,25 @@ class TestHardwareAndMotors(unittest.TestCase):
         self.assertEqual(angles, [-90.0, 0.0, 90.0])
         self.assertEqual(self.motors.current_pan_angle, 0.0)
 
+    def test_chin_servo_up_down_and_center(self) -> None:
+        self.assertTrue(self.motors.chin_up())
+        self.assertEqual(self.motors.chin_state, "UP")
+        self.assertEqual(self.motors.current_chin_angle, config.MOTION.chin_up_angle)
+
+        self.assertTrue(self.motors.chin_down())
+        self.assertEqual(self.motors.chin_state, "DOWN")
+        self.assertEqual(self.motors.current_chin_angle, config.MOTION.chin_down_angle)
+
+        self.assertTrue(self.motors.center_chin())
+        self.assertEqual(self.motors.chin_state, "CENTER")
+        self.assertEqual(self.motors.current_chin_angle, 0.0)
+
+        # Clamps safely to configured min/max limits
+        self.assertTrue(self.motors.chin_to(120.0, settle_sec=0.01))
+        self.assertEqual(self.motors.current_chin_angle, config.MOTION.chin_servo_max_angle)
+        self.assertTrue(self.motors.chin_to(-120.0, settle_sec=0.01))
+        self.assertEqual(self.motors.current_chin_angle, config.MOTION.chin_servo_min_angle)
+
     def test_hal_device_states_telemetry(self) -> None:
         states = self.hal.get_device_states()
         self.assertIn("left_drive", states)
