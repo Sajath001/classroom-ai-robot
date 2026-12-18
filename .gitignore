@@ -21,6 +21,5 @@ robot_android_app/.idea/
 *.iml
 
 # Runtime Logs & Temporary Files
-MUJOCO_LOG.TXT
 .DS_Store
 Thumbs.db
