@@ -34,10 +34,10 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class AppTab(val label: String) {
-    HOME("Control"),
-    DRIVE("Drive"),
-    CLASSROOM("Classroom"),
-    LAB("Lab & Alerts"),
+    HOME("Home"),
+    DRIVE("Control"),
+    CLASSROOM("Class"),
+    LAB("Lab"),
     SETTINGS("Config")
 }
 
@@ -59,20 +59,18 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
         Surface(modifier = Modifier.fillMaxSize()) {
             LoginScreen(
                 initialConnection = uiState.connection,
-                onSignIn = { role, demo, url, token ->
+                loginError = uiState.loginError,
+                onClearError = vm::clearLoginError,
+                onSignIn = { role, userId, password, demo, url, token ->
                     selectedTab = AppTab.HOME
-                    vm.signIn(role, demo, url, token)
+                    vm.signIn(role, userId, password, demo, url, token)
                 }
             )
         }
         return
     }
 
-    val visibleTabs = if (uiState.userRole == UserRole.TEACHER) {
-        AppTab.entries
-    } else {
-        listOf(AppTab.HOME, AppTab.CLASSROOM)
-    }
+    val visibleTabs = AppTab.entries
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -81,8 +79,11 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                 title = {
                     Column {
                         Text("Classroom AI Robot", fontWeight = FontWeight.Bold)
+                        val userLine = uiState.currentUser?.let {
+                            "${it.name} • ${it.role.label} (${it.department})"
+                        } ?: uiState.userRole.label
                         Text(
-                            uiState.userRole.label,
+                            userLine,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -99,15 +100,13 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
             )
         },
         floatingActionButton = {
-            if (uiState.userRole == UserRole.TEACHER) {
-                ExtendedFloatingActionButton(
-                    onClick = { vm.triggerMode(RobotMode.EMERGENCY_STOP) },
-                    containerColor = CrimsonAlert,
-                    contentColor = androidx.compose.ui.graphics.Color.White,
-                    icon = { Icon(Icons.Default.Warning, contentDescription = "Emergency Stop") },
-                    text = { Text("E-STOP", fontWeight = FontWeight.Bold) }
-                )
-            }
+            ExtendedFloatingActionButton(
+                onClick = { vm.triggerMode(RobotMode.EMERGENCY_STOP) },
+                containerColor = CrimsonAlert,
+                contentColor = androidx.compose.ui.graphics.Color.White,
+                icon = { Icon(Icons.Default.Warning, contentDescription = "Emergency Stop") },
+                text = { Text("E-STOP", fontWeight = FontWeight.Bold) }
+            )
         },
         bottomBar = {
             NavigationBar {
@@ -162,7 +161,11 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                 AppTab.HOME -> ControlHomeScreen(
                     uiState = uiState,
                     onTriggerMode = vm::triggerMode,
-                    onSelectLanguage = vm::setLanguageMode
+                    onSelectLanguage = vm::setLanguageMode,
+                    onBookClass = vm::bookRobotForClass,
+                    onStartBooking = vm::startBookedClass,
+                    onCompleteBooking = vm::completeBooking,
+                    onCancelBooking = vm::cancelBooking
                 )
                 AppTab.DRIVE -> ManualDriveScreen(
                     uiState = uiState,
@@ -170,7 +173,12 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                     onStopDrive = vm::stopManualDrive,
                     onSpeedChange = vm::setDriveSpeed,
                     onHeadLift = vm::sendHeadLift,
-                    onPanChange = vm::setPanAngle
+                    onPanChange = vm::setPanAngle,
+                    onQuickAction = vm::sendQuickAction,
+                    onSpeak = vm::speakAnnouncement,
+                    onToggleObstacleAvoidance = vm::toggleObstacleAvoidance,
+                    onToggleLiveCamera = vm::toggleLiveCamera,
+                    onClearEstop = vm::clearEmergencyStop
                 )
                 AppTab.CLASSROOM -> ClassroomHubScreen(
                     uiState = uiState,

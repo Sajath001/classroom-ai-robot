@@ -233,6 +233,18 @@ class CloudSyncManager:
         }
         self._enqueue_upload("PUSH", "robot/qa_history", payload, critical=False)
 
+    def upload_live_camera(self, frame_b64: str, obstacle_info: Dict[str, Any]) -> None:
+        payload = {
+            "frame_b64": frame_b64,
+            "blocked": bool(obstacle_info.get("blocked", False)),
+            "reason": str(obstacle_info.get("reason", "clear")),
+            "left_clearance": float(obstacle_info.get("left_clearance", 1.0)),
+            "center_clearance": float(obstacle_info.get("center_clearance", 1.0)),
+            "right_clearance": float(obstacle_info.get("right_clearance", 1.0)),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        self._enqueue_upload("SET", "robot/live_camera", payload, critical=False)
+
     # -------------------------------------------------------------------------
     # Background Listener & Async Upload Worker
     # -------------------------------------------------------------------------

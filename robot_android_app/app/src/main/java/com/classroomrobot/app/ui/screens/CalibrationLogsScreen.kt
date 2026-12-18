@@ -123,6 +123,20 @@ fun CalibrationLogsScreen(
                     CalibrationSlider("Lab Bench Drive Time", cfg.labBenchDriveSec, 1.0f..12.0f, "s") {
                         cfg = cfg.copy(labBenchDriveSec = it)
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Camera Obstacle Avoidance", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = cfg.obstacleAvoidanceEnabled,
+                            onCheckedChange = { cfg = cfg.copy(obstacleAvoidanceEnabled = it) }
+                        )
+                    }
+                    CalibrationSlider("Obstacle Backup Duration", cfg.obstacleBackupSec, 0.2f..3.0f, "s") {
+                        cfg = cfg.copy(obstacleBackupSec = it)
+                    }
                     Button(
                         onClick = { onSaveConfig(cfg) },
                         modifier = Modifier.fillMaxWidth()

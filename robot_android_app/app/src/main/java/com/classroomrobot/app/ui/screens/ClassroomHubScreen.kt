@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.classroomrobot.app.model.UserRole
 import com.classroomrobot.app.ui.components.SectionHeader
 import com.classroomrobot.app.ui.components.StatusPill
 import com.classroomrobot.app.ui.theme.AmberWarn
@@ -35,11 +34,7 @@ fun ClassroomHubScreen(
     onBuildCsv: () -> String
 ) {
     var selectedSubTab by remember { mutableIntStateOf(0) }
-    val tabs = if (uiState.userRole == UserRole.TEACHER) {
-        listOf("Attendance", "Syllabus", "Tamil/EN Q&A")
-    } else {
-        listOf("Syllabus", "Tamil/EN Q&A")
-    }
+    val tabs = listOf("Attendance", "Syllabus", "Tamil/EN Q&A")
 
     Column(modifier = Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = selectedSubTab.coerceAtMost(tabs.lastIndex)) {

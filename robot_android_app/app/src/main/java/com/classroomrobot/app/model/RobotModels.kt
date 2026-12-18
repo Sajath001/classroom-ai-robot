@@ -3,9 +3,39 @@ package com.classroomrobot.app.model
 import java.time.LocalDate
 
 enum class UserRole(val label: String) {
-    TEACHER("Teacher / Lab Admin"),
-    STUDENT("Student Quick View")
+    STAFF("Staff"),
+    HOD("HOD (Head of Dept)")
 }
+
+data class LoggedInUser(
+    val userId: String,
+    val name: String,
+    val department: String,
+    val role: UserRole
+)
+
+data class ClassBooking(
+    val id: String,
+    val staffId: String,
+    val staffName: String,
+    val department: String,
+    val className: String,
+    val subject: String,
+    val timeSlot: String,
+    val mode: String,
+    val status: String, // BOOKED | IN_PROGRESS | COMPLETED | CANCELLED
+    val createdAt: String
+)
+
+data class LiveCameraFrame(
+    val frameB64: String = "",
+    val blocked: Boolean = false,
+    val reason: String = "clear",
+    val leftClearance: Float = 1.0f,
+    val centerClearance: Float = 1.0f,
+    val rightClearance: Float = 1.0f,
+    val timestamp: String = ""
+)
 
 enum class RobotMode(
     val wireValue: String,
@@ -62,6 +92,7 @@ data class RobotStatus(
     val tamilVoice: String = "ta-IN-PallaviNeural",
     val englishVoice: String = "en-IN-NeerjaNeural",
     val enableResearch: Boolean = true,
+    val obstacleAvoidance: Boolean = true,
     val updatedAt: String = "",
     val motors: MotorStatus = MotorStatus()
 )
@@ -85,7 +116,9 @@ data class RobotConfig(
     val languageMode: String = "auto",
     val tamilVoice: String = "ta-IN-PallaviNeural",
     val englishVoice: String = "en-IN-NeerjaNeural",
-    val enableResearch: Boolean = true
+    val enableResearch: Boolean = true,
+    val obstacleAvoidanceEnabled: Boolean = true,
+    val obstacleBackupSec: Float = 0.8f
 )
 
 data class AttendanceRecord(

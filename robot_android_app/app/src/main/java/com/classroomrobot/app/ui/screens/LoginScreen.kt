@@ -6,25 +6,38 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.classroomrobot.app.data.ConnectionConfig
 import com.classroomrobot.app.model.UserRole
+import com.classroomrobot.app.ui.theme.CrimsonAlert
 import com.classroomrobot.app.ui.theme.CyanAccent
 import com.classroomrobot.app.ui.theme.EmeraldOk
 
 @Composable
 fun LoginScreen(
     initialConnection: ConnectionConfig,
-    onSignIn: (role: UserRole, demoMode: Boolean, url: String, token: String) -> Unit
+    loginError: String?,
+    onClearError: () -> Unit,
+    onSignIn: (
+        role: UserRole,
+        userId: String,
+        password: String,
+        demoMode: Boolean,
+        url: String,
+        token: String
+    ) -> Unit
 ) {
-    var selectedRole by remember { mutableStateOf(UserRole.TEACHER) }
+    var selectedRole by remember { mutableStateOf(UserRole.STAFF) }
+    var userId by remember { mutableStateOf("staff01") }
+    var password by remember { mutableStateOf("staff123") }
     var useDemoMode by remember { mutableStateOf(initialConnection.demoMode) }
     var firebaseUrl by remember { mutableStateOf(initialConnection.firebaseUrl) }
     var authToken by remember { mutableStateOf(initialConnection.authToken) }
@@ -41,21 +54,21 @@ fun LoginScreen(
             imageVector = Icons.Default.Build,
             contentDescription = null,
             tint = CyanAccent,
-            modifier = Modifier.size(64.dp)
+            modifier = Modifier.size(60.dp)
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = "Classroom AI Robot",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Raspberry Pi 5 • தமிழ் + English • 5-in-1 Assistant",
+            text = "Staff & HOD Authorized Control Portal",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = CyanAccent
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -63,22 +76,79 @@ fun LoginScreen(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Select Role", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "Select Authorized Role (Staff / HOD Only)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     FilterChip(
-                        selected = selectedRole == UserRole.TEACHER,
-                        onClick = { selectedRole = UserRole.TEACHER },
-                        label = { Text("Teacher / Admin") },
+                        selected = selectedRole == UserRole.STAFF,
+                        onClick = {
+                            selectedRole = UserRole.STAFF
+                            if (userId == "hod01") {
+                                userId = "staff01"
+                                password = "staff123"
+                            }
+                            onClearError()
+                        },
+                        label = { Text("Staff") },
                         leadingIcon = { Icon(Icons.Default.Person, null, Modifier.size(18.dp)) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
-                        selected = selectedRole == UserRole.STUDENT,
-                        onClick = { selectedRole = UserRole.STUDENT },
-                        label = { Text("Student View") },
-                        leadingIcon = { Icon(Icons.Default.Face, null, Modifier.size(18.dp)) },
+                        selected = selectedRole == UserRole.HOD,
+                        onClick = {
+                            selectedRole = UserRole.HOD
+                            if (userId == "staff01" || userId == "staff02") {
+                                userId = "hod01"
+                                password = "hod123"
+                            }
+                            onClearError()
+                        },
+                        label = { Text("HOD") },
+                        leadingIcon = { Icon(Icons.Default.Star, null, Modifier.size(18.dp)) },
                         modifier = Modifier.weight(1f)
                     )
+                }
+
+                OutlinedTextField(
+                    value = userId,
+                    onValueChange = {
+                        userId = it
+                        onClearError()
+                    },
+                    label = { Text(if (selectedRole == UserRole.HOD) "HOD ID" else "Staff ID") },
+                    placeholder = { Text("e.g. staff01 or hod01") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        onClearError()
+                    },
+                    label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (!loginError.isNullOrBlank()) {
+                    Surface(
+                        color = CrimsonAlert.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = loginError,
+                            color = CrimsonAlert,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
                 }
 
                 HorizontalDivider()
@@ -91,7 +161,7 @@ fun LoginScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Offline Demo Mode", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Test all screens & Tamil/EN AI without Firebase",
+                            "Test robot work, booking, live cam & controls offline",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -118,18 +188,26 @@ fun LoginScreen(
                 }
 
                 Button(
-                    onClick = { onSignIn(selectedRole, useDemoMode, firebaseUrl, authToken) },
-                    enabled = useDemoMode || firebaseUrl.isNotBlank(),
+                    onClick = {
+                        onSignIn(selectedRole, userId, password, useDemoMode, firebaseUrl, authToken)
+                    },
+                    enabled = (useDemoMode || firebaseUrl.isNotBlank()) && userId.isNotBlank() && password.isNotBlank(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldOk)
                 ) {
                     Text(
-                        text = if (useDemoMode) "Launch in Demo Mode" else "Connect to Robot",
+                        text = "Sign In as ${selectedRole.label}",
                         fontWeight = FontWeight.Bold
                     )
                 }
+
+                Text(
+                    text = "Demo credentials — Staff: staff01 / staff123  •  HOD: hod01 / hod123 (Students cannot access)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

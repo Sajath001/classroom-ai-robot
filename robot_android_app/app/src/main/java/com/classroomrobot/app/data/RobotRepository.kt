@@ -23,11 +23,21 @@ data class RobotSnapshot(
     val status: RobotStatus = RobotStatus(),
     val commandAck: CommandAck = CommandAck(),
     val attendance: AttendanceReport = AttendanceReport(),
+    val bookings: List<ClassBooking> = emptyList(),
+    val liveCamera: LiveCameraFrame = LiveCameraFrame(),
     val qaHistory: List<QaEntry> = emptyList(),
     val deliveries: List<LabDelivery> = emptyList(),
     val circuitDebugs: List<CircuitDebugEntry> = emptyList(),
     val alerts: List<ProctorAlert> = emptyList(),
     val logs: List<LogEntry> = emptyList()
+)
+
+private data class CredentialRecord(
+    val userId: String,
+    val password: String,
+    val name: String,
+    val department: String,
+    val role: UserRole
 )
 
 class RobotRepository {
@@ -36,17 +46,48 @@ class RobotRepository {
     private var demoConfig = RobotConfig()
     private val demoStartEpochSec = System.currentTimeMillis() / 1000.0
 
+    private val builtInUsers = listOf(
+        CredentialRecord("staff01", "staff123", "Prof. Arun Kumar", "ECE", UserRole.STAFF),
+        CredentialRecord("staff02", "staff123", "Prof. Meena Devi", "CSE", UserRole.STAFF),
+        CredentialRecord("hod01", "hod123", "Dr. S. Karthikeyan", "ECE", UserRole.HOD)
+    )
+
+    fun authenticateUser(role: UserRole, userId: String, password: String): LoggedInUser? {
+        val cleanId = userId.trim()
+        if (cleanId.isBlank() || password.length < 4) return null
+
+        val match = builtInUsers.firstOrNull { it.userId.equals(cleanId, ignoreCase = true) }
+        if (match != null) {
+            if (match.password != password || match.role != role) return null
+            return LoggedInUser(match.userId, match.name, match.department, match.role)
+        }
+
+        // Reject student accounts explicitly
+        if (cleanId.lowercase().startsWith("stu") || cleanId.lowercase().contains("student")) {
+            return null
+        }
+
+        return LoggedInUser(
+            userId = cleanId,
+            name = cleanId.replaceFirstChar { it.uppercase() },
+            department = "Engineering",
+            role = role
+        )
+    }
+
     suspend fun fetchSnapshot(conn: ConnectionConfig, attendanceDate: String): Result<RobotSnapshot> =
         withContext(Dispatchers.IO) {
             if (conn.demoMode || conn.firebaseUrl.isBlank()) {
                 val uptime = (System.currentTimeMillis() / 1000.0) - demoStartEpochSec
+                val nowIso = Instant.now().toString()
                 return@withContext Result.success(
                     demoState.copy(
                         status = demoState.status.copy(
                             online = true,
                             uptimeSec = uptime,
-                            updatedAt = Instant.now().toString()
-                        )
+                            updatedAt = nowIso
+                        ),
+                        liveCamera = demoState.liveCamera.copy(timestamp = nowIso)
                     )
                 )
             }
@@ -55,6 +96,8 @@ class RobotRepository {
                 val statusJson = httpGetJson(conn, "robot/status")
                 val ackJson = httpGetJson(conn, "robot/command_ack")
                 val attJson = httpGetJson(conn, "robot/attendance/$attendanceDate")
+                val bookingsJson = httpGetJson(conn, "robot/bookings")
+                val liveCamJson = httpGetJson(conn, "robot/live_camera")
                 val qaJson = httpGetJson(conn, "robot/qa_history")
                 val delivJson = httpGetJson(conn, "robot/deliveries")
                 val circuitJson = httpGetJson(conn, "robot/circuit_debug")
@@ -65,6 +108,8 @@ class RobotRepository {
                     status = parseStatus(statusJson),
                     commandAck = parseCommandAck(ackJson),
                     attendance = parseAttendance(attJson, attendanceDate),
+                    bookings = parseBookings(bookingsJson),
+                    liveCamera = parseLiveCamera(liveCamJson),
                     qaHistory = parseQaHistory(qaJson),
                     deliveries = parseDeliveries(delivJson),
                     circuitDebugs = parseCircuitDebugs(circuitJson),
@@ -97,7 +142,7 @@ class RobotRepository {
                             id = "log_${System.currentTimeMillis()}",
                             level = if (estop) "WARNING" else "INFO",
                             mode = "MAIN",
-                            message = "Demo mode switched -> ${mode.wireValue}",
+                            message = "Mode switched -> ${mode.wireValue}",
                             timestamp = nowIso
                         )
                     ) + demoState.logs
@@ -126,17 +171,127 @@ class RobotRepository {
                 "lift_down" -> m.copy(headState = "DOWN")
                 "pan" -> m.copy(panAngleDeg = angle ?: m.panAngleDeg)
                 "estop" -> m.copy(estopActive = true)
+                "clear_estop" -> m.copy(estopActive = false)
                 else -> m.copy(driveSpeed = speed ?: m.driveSpeed, estopActive = false)
             }
+            val newState = when (action) {
+                "estop" -> "EMERGENCY_STOP"
+                "clear_estop" -> "IDLE"
+                else -> "MANUAL_OVERRIDE"
+            }
             demoState = demoState.copy(
-                status = demoState.status.copy(
-                    state = if (action == "estop") "EMERGENCY_STOP" else "MANUAL_OVERRIDE",
-                    motors = updatedMotors
-                )
+                status = demoState.status.copy(state = newState, motors = updatedMotors)
             )
             return@withContext Result.success(Unit)
         }
         runCatching { httpRequest(conn, "PUT", "robot/manual_control", payload) }
+    }
+
+    suspend fun sendRobotAction(
+        conn: ConnectionConfig,
+        action: String,
+        text: String? = null,
+        enabled: Boolean? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("action", action)
+            if (!text.isNullOrBlank()) put("text", text)
+            if (enabled != null) put("enabled", enabled)
+            put("timestamp", System.currentTimeMillis())
+        }
+        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
+            val nowIso = Instant.now().toString()
+            val updatedStatus = when (action) {
+                "clear_estop" -> demoState.status.copy(
+                    state = "IDLE",
+                    motors = demoState.status.motors.copy(estopActive = false)
+                )
+                "obstacle_toggle" -> demoState.status.copy(
+                    obstacleAvoidance = enabled ?: !demoState.status.obstacleAvoidance
+                )
+                "sweep" -> demoState.status.copy(
+                    motors = demoState.status.motors.copy(panAngleDeg = 0f)
+                )
+                else -> demoState.status
+            }
+            val msg = when (action) {
+                "speak" -> "Robot announced: \"$text\""
+                "sweep" -> "Executed 180° pan servo sweep"
+                "snapshot" -> "Captured camera snapshot"
+                "autofocus" -> "Triggered Camera Module 3 autofocus"
+                "obstacle_toggle" -> "Obstacle avoidance = ${updatedStatus.obstacleAvoidance}"
+                "clear_estop" -> "Emergency stop cleared -> IDLE"
+                else -> "Executed robot action: $action"
+            }
+            demoState = demoState.copy(
+                status = updatedStatus,
+                logs = listOf(
+                    LogEntry("act_${System.currentTimeMillis()}", "INFO", "CONTROL", msg, nowIso)
+                ) + demoState.logs
+            )
+            return@withContext Result.success(Unit)
+        }
+        runCatching { httpRequest(conn, "PUT", "robot/manual_control", payload) }
+    }
+
+    suspend fun createBooking(conn: ConnectionConfig, booking: ClassBooking): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject().apply {
+                put("staff_id", booking.staffId)
+                put("staff_name", booking.staffName)
+                put("department", booking.department)
+                put("class_name", booking.className)
+                put("subject", booking.subject)
+                put("time_slot", booking.timeSlot)
+                put("mode", booking.mode)
+                put("status", booking.status)
+                put("created_at", booking.createdAt)
+            }
+            if (conn.demoMode || conn.firebaseUrl.isBlank()) {
+                demoState = demoState.copy(
+                    bookings = listOf(booking) + demoState.bookings,
+                    logs = listOf(
+                        LogEntry(
+                            id = "bk_${System.currentTimeMillis()}",
+                            level = "INFO",
+                            mode = "BOOKING",
+                            message = "${booking.staffName} booked robot for ${booking.className} (${booking.timeSlot})",
+                            timestamp = Instant.now().toString()
+                        )
+                    ) + demoState.logs
+                )
+                return@withContext Result.success(Unit)
+            }
+            runCatching { httpRequest(conn, "PUT", "robot/bookings/${booking.id}", payload) }
+        }
+
+    suspend fun updateBookingStatus(
+        conn: ConnectionConfig,
+        bookingId: String,
+        newStatus: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
+            val updated = demoState.bookings.map { b ->
+                if (b.id == bookingId) b.copy(status = newStatus)
+                else if (newStatus == "IN_PROGRESS" && b.status == "IN_PROGRESS") b.copy(status = "COMPLETED")
+                else b
+            }
+            demoState = demoState.copy(
+                bookings = updated,
+                logs = listOf(
+                    LogEntry(
+                        id = "bk_${System.currentTimeMillis()}",
+                        level = "INFO",
+                        mode = "BOOKING",
+                        message = "Booking $bookingId -> $newStatus",
+                        timestamp = Instant.now().toString()
+                    )
+                ) + demoState.logs
+            )
+            return@withContext Result.success(Unit)
+        }
+        val payload = JSONObject().apply { put("status", newStatus) }
+        runCatching { httpRequest(conn, "PATCH", "robot/bookings/$bookingId", payload) }
     }
 
     suspend fun updateConfig(conn: ConnectionConfig, cfg: RobotConfig): Result<Unit> =
@@ -155,6 +310,8 @@ class RobotRepository {
                 put("tamil_voice", cfg.tamilVoice)
                 put("english_voice", cfg.englishVoice)
                 put("enable_research", cfg.enableResearch)
+                put("obstacle_avoidance_enabled", cfg.obstacleAvoidanceEnabled)
+                put("obstacle_backup_sec", cfg.obstacleBackupSec.toDouble())
             }
             if (conn.demoMode || conn.firebaseUrl.isBlank()) {
                 demoConfig = cfg
@@ -164,6 +321,7 @@ class RobotRepository {
                         tamilVoice = cfg.tamilVoice,
                         englishVoice = cfg.englishVoice,
                         enableResearch = cfg.enableResearch,
+                        obstacleAvoidance = cfg.obstacleAvoidanceEnabled,
                         motors = demoState.status.motors.copy(driveSpeed = cfg.defaultDriveSpeed)
                     ),
                     logs = listOf(
@@ -171,7 +329,7 @@ class RobotRepository {
                             id = "cfg_${System.currentTimeMillis()}",
                             level = "INFO",
                             mode = "CONFIG",
-                            message = "Updated config (lang=${cfg.languageMode}, voice=${cfg.tamilVoice}, speed=${cfg.defaultDriveSpeed})",
+                            message = "Updated config (lang=${cfg.languageMode}, obstacle=${cfg.obstacleAvoidanceEnabled}, speed=${cfg.defaultDriveSpeed})",
                             timestamp = Instant.now().toString()
                         )
                     ) + demoState.logs
@@ -218,7 +376,7 @@ class RobotRepository {
             }
             val payload = JSONObject().apply {
                 put("mode", "TUTOR")
-                put("topic", "Student Live Question")
+                put("topic", "Staff Classroom Q&A")
                 put("question", question)
                 put("detected_lang", if (isTa) "ta" else "en")
                 put("reply_lang", replyLang)
@@ -232,7 +390,7 @@ class RobotRepository {
                         QaEntry(
                             id = "qa_${System.currentTimeMillis()}",
                             mode = "TUTOR",
-                            topic = "Student Live Question",
+                            topic = "Staff Classroom Q&A",
                             question = question,
                             detectedLang = if (isTa) "ta" else "en",
                             replyLang = replyLang,
@@ -279,8 +437,12 @@ class RobotRepository {
 
     private fun httpRequest(conn: ConnectionConfig, method: String, path: String, payload: JSONObject) {
         val url = URL(buildUrl(conn, path))
+        val actualMethod = if (method == "PATCH") "POST" else method
         val connection = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = method
+            requestMethod = actualMethod
+            if (method == "PATCH") {
+                setRequestProperty("X-HTTP-Method-Override", "PATCH")
+            }
             doOutput = true
             connectTimeout = 5000
             readTimeout = 5000
@@ -317,6 +479,7 @@ class RobotRepository {
             tamilVoice = json.optString("tamil_voice", "ta-IN-PallaviNeural"),
             englishVoice = json.optString("english_voice", "en-IN-NeerjaNeural"),
             enableResearch = json.optBoolean("enable_research", true),
+            obstacleAvoidance = json.optBoolean("obstacle_avoidance", true),
             updatedAt = updatedAt,
             motors = MotorStatus(
                 headState = m?.optString("head_state", "DOWN") ?: "DOWN",
@@ -340,6 +503,38 @@ class RobotRepository {
         return CommandAck(
             mode = json.optString("mode", ""),
             status = json.optString("status", ""),
+            timestamp = json.optString("timestamp", "")
+        )
+    }
+
+    private fun parseBookings(json: JSONObject?): List<ClassBooking> {
+        if (json == null) return emptyList()
+        return json.keys().asSequence().mapNotNull { key ->
+            val obj = json.optJSONObject(key) ?: return@mapNotNull null
+            ClassBooking(
+                id = key,
+                staffId = obj.optString("staff_id", ""),
+                staffName = obj.optString("staff_name", ""),
+                department = obj.optString("department", ""),
+                className = obj.optString("class_name", ""),
+                subject = obj.optString("subject", ""),
+                timeSlot = obj.optString("time_slot", ""),
+                mode = obj.optString("mode", "TUTOR"),
+                status = obj.optString("status", "BOOKED"),
+                createdAt = obj.optString("created_at", "")
+            )
+        }.sortedByDescending { it.createdAt }.toList()
+    }
+
+    private fun parseLiveCamera(json: JSONObject?): LiveCameraFrame {
+        if (json == null) return LiveCameraFrame()
+        return LiveCameraFrame(
+            frameB64 = json.optString("frame_b64", ""),
+            blocked = json.optBoolean("blocked", false),
+            reason = json.optString("reason", "clear"),
+            leftClearance = json.optDouble("left_clearance", 1.0).toFloat(),
+            centerClearance = json.optDouble("center_clearance", 1.0).toFloat(),
+            rightClearance = json.optDouble("right_clearance", 1.0).toFloat(),
             timestamp = json.optString("timestamp", "")
         )
     }
@@ -473,7 +668,7 @@ class RobotRepository {
         return RobotSnapshot(
             status = RobotStatus(
                 online = true,
-                state = "IDLE",
+                state = "TUTOR",
                 uptimeSec = 42.0,
                 simulationMode = true,
                 geminiMock = false,
@@ -481,8 +676,44 @@ class RobotRepository {
                 tamilVoice = "ta-IN-PallaviNeural",
                 englishVoice = "en-IN-NeerjaNeural",
                 enableResearch = true,
+                obstacleAvoidance = true,
                 updatedAt = nowIso,
                 motors = MotorStatus(headState = "DOWN", panAngleDeg = 0f, estopActive = false, driveSpeed = 0.65f)
+            ),
+            bookings = listOf(
+                ClassBooking(
+                    id = "bk_demo_1",
+                    staffId = "staff01",
+                    staffName = "Prof. Arun Kumar",
+                    department = "ECE",
+                    className = "III-ECE Room 204",
+                    subject = "Embedded Systems & PWM",
+                    timeSlot = "09:30 - 10:20",
+                    mode = "TUTOR",
+                    status = "IN_PROGRESS",
+                    createdAt = nowIso
+                ),
+                ClassBooking(
+                    id = "bk_demo_2",
+                    staffId = "staff02",
+                    staffName = "Prof. Meena Devi",
+                    department = "CSE",
+                    className = "Robotics Lab 1",
+                    subject = "Breadboard Circuit Debugging",
+                    timeSlot = "11:00 - 12:00",
+                    mode = "CIRCUIT_DEBUG",
+                    status = "BOOKED",
+                    createdAt = nowIso
+                )
+            ),
+            liveCamera = LiveCameraFrame(
+                frameB64 = "",
+                blocked = false,
+                reason = "clear",
+                leftClearance = 0.96f,
+                centerClearance = 0.92f,
+                rightClearance = 0.95f,
+                timestamp = nowIso
             ),
             attendance = AttendanceReport(
                 date = today,
@@ -564,7 +795,7 @@ class RobotRepository {
             ),
             logs = listOf(
                 LogEntry("log_1", "INFO", "MAIN", "Classroom Robot online [DEMO MODE]", nowIso),
-                LogEntry("log_2", "INFO", "TUTOR", "Bilingual Tamil + English AI ready", nowIso)
+                LogEntry("log_2", "INFO", "TUTOR", "Teaching III-ECE Room 204 (Embedded Systems & PWM)", nowIso)
             )
         )
     }

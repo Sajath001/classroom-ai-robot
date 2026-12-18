@@ -224,10 +224,66 @@ class ClassroomRobotController:
             self.logger.warning("Unknown cloud mode command: %r", raw_mode)
             self.cloud.upload_command_ack(raw_mode, "rejected_unknown")
 
+    def _publish_live_camera_frame(self, save_snapshot_disk: bool = False) -> None:
+        """Capture a compact live frame + obstacle metrics and upload to Firebase."""
+        try:
+            frame = self.camera.capture_frame()
+            if save_snapshot_disk:
+                ts = time.strftime("%Y%m%d_%H%M%S")
+                snap_path = self.camera.save_snapshot(
+                    config.LOGS_DIR / f"manual_snapshot_{ts}.jpg", frame
+                )
+                self.cloud.upload_log("INFO", "CAMERA", f"Saved manual snapshot: {snap_path.name}")
+            scan = self.navigator.detector.analyze_frame(frame)
+            frame_b64 = self.camera.encode_base64_thumbnail(
+                frame, max_width=320, quality=55
+            )
+            self.cloud.upload_live_camera(
+                frame_b64,
+                {
+                    "blocked": scan.blocked,
+                    "reason": scan.reason,
+                    "left_clearance": scan.left_clearance,
+                    "center_clearance": scan.center_clearance,
+                    "right_clearance": scan.right_clearance,
+                },
+            )
+        except Exception as exc:
+            self.logger.debug("Live camera upload skipped: %s", exc)
+
     def _on_manual_control(self, ctrl: Dict[str, Any]) -> None:
         action = str(ctrl.get("action", "stop")).strip().lower()
         speed = ctrl.get("speed")
         self.logger.info("Manual override command: %s", ctrl)
+
+        if action == "clear_estop":
+            self.motors.clear_emergency_stop()
+            self.transition_to(RobotState.IDLE)
+            self.cloud.upload_log("INFO", "MAIN", "Emergency stop cleared from mobile app.")
+            return
+        if action == "estop":
+            self.transition_to(RobotState.EMERGENCY_STOP)
+            return
+        if action == "speak":
+            text = str(ctrl.get("text", "")).strip()
+            if text:
+                self.audio.speak(text)
+            return
+        if action == "autofocus":
+            self.camera.trigger_autofocus()
+            return
+        if action == "snapshot":
+            self._publish_live_camera_frame(save_snapshot_disk=True)
+            return
+        if action == "obstacle_toggle":
+            if "enabled" in ctrl:
+                config.OBSTACLE.enabled = bool(ctrl["enabled"])
+            else:
+                config.OBSTACLE.enabled = not config.OBSTACLE.enabled
+            self.cloud.upload_log(
+                "INFO", "NAV", f"Obstacle avoidance set to {config.OBSTACLE.enabled}."
+            )
+            return
 
         if self.state not in (RobotState.IDLE, RobotState.MANUAL_OVERRIDE):
             self.transition_to(RobotState.MANUAL_OVERRIDE)
@@ -246,13 +302,42 @@ class ClassroomRobotController:
         elif action == "stop":
             self.motors.stop_drive()
         elif action == "lift_up":
-            self.motors.lift_head_up()
+            threading.Thread(
+                target=self.motors.lift_head_up, name="ManualLiftUp", daemon=True
+            ).start()
         elif action == "lift_down":
-            self.motors.lower_head_down()
+            threading.Thread(
+                target=self.motors.lower_head_down, name="ManualLiftDown", daemon=True
+            ).start()
         elif action == "pan" and "angle" in ctrl:
             self.motors.pan_to(float(ctrl["angle"]))
-        elif action == "estop":
-            self.transition_to(RobotState.EMERGENCY_STOP)
+        elif action == "sweep":
+            threading.Thread(
+                target=lambda: list(self.motors.sweep_180(return_to_center=True)),
+                name="ManualSweep",
+                daemon=True,
+            ).start()
+        elif action == "rotate_left_90":
+            threading.Thread(
+                target=self.motors.drive_for_duration,
+                args=("left", config.MOTION.lab_turn_90_sec),
+                name="ManualTurnL90",
+                daemon=True,
+            ).start()
+        elif action == "rotate_right_90":
+            threading.Thread(
+                target=self.motors.drive_for_duration,
+                args=("right", config.MOTION.lab_turn_90_sec),
+                name="ManualTurnR90",
+                daemon=True,
+            ).start()
+        elif action == "turn_180":
+            threading.Thread(
+                target=self.motors.drive_for_duration,
+                args=("left", config.MOTION.lab_turn_90_sec * 2.0),
+                name="ManualTurn180",
+                daemon=True,
+            ).start()
 
     def _on_syllabus_update(self, syl: Dict[str, Any]) -> None:
         tutor: TutorMode = self.modes[RobotState.TUTOR]  # type: ignore[assignment]
@@ -279,6 +364,7 @@ class ClassroomRobotController:
                 "obstacle_avoidance": config.OBSTACLE.enabled,
             }
             self.cloud.upload_status(status)
+            self._publish_live_camera_frame(save_snapshot_disk=False)
             self._shutdown_event.wait(config.TELEMETRY_INTERVAL_SEC)
 
     def run_self_test(self) -> None:

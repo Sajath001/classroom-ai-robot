@@ -16,11 +16,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 
 data class RobotUiState(
     val isLoggedIn: Boolean = false,
-    val userRole: UserRole = UserRole.TEACHER,
+    val currentUser: LoggedInUser? = null,
+    val userRole: UserRole = UserRole.STAFF,
+    val loginError: String? = null,
     val connection: ConnectionConfig = ConnectionConfig(),
     val snapshot: RobotSnapshot = RobotSnapshot(),
     val config: RobotConfig = RobotConfig(),
@@ -28,6 +31,8 @@ data class RobotUiState(
     val driveSpeed: Float = 0.65f,
     val panAngle: Float = 0f,
     val activeDriveDirection: String? = null,
+    val liveCameraEnabled: Boolean = true,
+    val liveCameraTick: Int = 0,
     val toastMessage: String? = null,
     val errorMessage: String? = null,
     val lastAlertIdSeen: String? = null,
@@ -54,7 +59,24 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun signIn(role: UserRole, demoMode: Boolean, firebaseUrl: String, authToken: String) {
+    fun signIn(
+        role: UserRole,
+        userId: String,
+        password: String,
+        demoMode: Boolean,
+        firebaseUrl: String,
+        authToken: String
+    ) {
+        val user = repository.authenticateUser(role, userId, password)
+        if (user == null) {
+            _uiState.update {
+                it.copy(
+                    loginError = "Access restricted to Staff & HOD. Check ID/password (demo: staff01/staff123 or hod01/hod123)."
+                )
+            }
+            return
+        }
+
         val cleanUrl = firebaseUrl.trim().trimEnd('/')
         prefs.edit()
             .putBoolean("demo_mode", demoMode)
@@ -65,7 +87,9 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 isLoggedIn = true,
-                userRole = role,
+                currentUser = user,
+                userRole = user.role,
+                loginError = null,
                 connection = ConnectionConfig(demoMode, cleanUrl, authToken.trim()),
                 errorMessage = null
             )
@@ -73,10 +97,20 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         startPolling()
     }
 
+    fun clearLoginError() {
+        _uiState.update { it.copy(loginError = null) }
+    }
+
     fun signOut() {
         pollingJob?.cancel()
         stopManualDrive()
-        _uiState.update { it.copy(isLoggedIn = false) }
+        _uiState.update {
+            it.copy(
+                isLoggedIn = false,
+                currentUser = null,
+                loginError = null
+            )
+        }
     }
 
     fun updateConnection(demoMode: Boolean, firebaseUrl: String, authToken: String) {
@@ -101,7 +135,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         pollingJob = viewModelScope.launch {
             while (isActive) {
                 refreshNow()
-                delay(1800L)
+                delay(1500L)
             }
         }
     }
@@ -123,7 +157,8 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
                         snapshot = snap,
                         errorMessage = null,
                         lastAlertIdSeen = newestAlert?.id ?: prevId,
-                        unreadAlertBanner = banner
+                        unreadAlertBanner = banner,
+                        liveCameraTick = if (it.liveCameraEnabled) it.liveCameraTick + 1 else it.liveCameraTick
                     )
                 }
             }.onFailure { err ->
@@ -174,7 +209,94 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Hold-to-drive keeps sending every 1s to satisfy the robot's 3s dead-man watchdog
+    // -------------------------------------------------------------------------
+    // Class Booking Actions (Staff & HOD)
+    // -------------------------------------------------------------------------
+    fun bookRobotForClass(
+        className: String,
+        subject: String,
+        timeSlot: String,
+        mode: RobotMode
+    ) {
+        val user = _uiState.value.currentUser ?: return
+        if (className.isBlank() || subject.isBlank() || timeSlot.isBlank()) {
+            _uiState.update { it.copy(toastMessage = "Enter class/room, subject, and time slot") }
+            return
+        }
+        val booking = ClassBooking(
+            id = "bk_${System.currentTimeMillis()}",
+            staffId = user.userId,
+            staffName = user.name,
+            department = user.department,
+            className = className.trim(),
+            subject = subject.trim(),
+            timeSlot = timeSlot.trim(),
+            mode = mode.wireValue,
+            status = "BOOKED",
+            createdAt = Instant.now().toString()
+        )
+        viewModelScope.launch {
+            repository.createBooking(_uiState.value.connection, booking)
+                .onSuccess {
+                    _uiState.update { it.copy(toastMessage = "Robot marked as BOOKED for ${booking.className}") }
+                    refreshNow()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(toastMessage = "Booking failed: ${err.message}") }
+                }
+        }
+    }
+
+    fun startBookedClass(booking: ClassBooking) {
+        val user = _uiState.value.currentUser ?: return
+        if (user.role != UserRole.HOD && booking.staffId != user.userId) {
+            _uiState.update { it.copy(toastMessage = "Only ${booking.staffName} or HOD can start this booking") }
+            return
+        }
+        viewModelScope.launch {
+            repository.updateBookingStatus(_uiState.value.connection, booking.id, "IN_PROGRESS")
+            val targetMode = RobotMode.entries.firstOrNull { it.wireValue == booking.mode } ?: RobotMode.TUTOR
+            repository.sendModeCommand(_uiState.value.connection, targetMode)
+            _uiState.update { it.copy(toastMessage = "Started ${booking.className} (${targetMode.title})") }
+            refreshNow()
+        }
+    }
+
+    fun completeBooking(booking: ClassBooking) {
+        val user = _uiState.value.currentUser ?: return
+        if (user.role != UserRole.HOD && booking.staffId != user.userId) {
+            _uiState.update { it.copy(toastMessage = "Only ${booking.staffName} or HOD can release this booking") }
+            return
+        }
+        viewModelScope.launch {
+            repository.updateBookingStatus(_uiState.value.connection, booking.id, "COMPLETED")
+            if (booking.status == "IN_PROGRESS") {
+                repository.sendModeCommand(_uiState.value.connection, RobotMode.IDLE)
+            }
+            _uiState.update { it.copy(toastMessage = "Class completed — robot released") }
+            refreshNow()
+        }
+    }
+
+    fun cancelBooking(booking: ClassBooking) {
+        val user = _uiState.value.currentUser ?: return
+        if (user.role != UserRole.HOD && booking.staffId != user.userId) {
+            _uiState.update { it.copy(toastMessage = "Only ${booking.staffName} or HOD can cancel this booking") }
+            return
+        }
+        viewModelScope.launch {
+            repository.updateBookingStatus(_uiState.value.connection, booking.id, "CANCELLED")
+            if (booking.status == "IN_PROGRESS") {
+                repository.sendModeCommand(_uiState.value.connection, RobotMode.IDLE)
+            }
+            _uiState.update { it.copy(toastMessage = "Booking cancelled") }
+            refreshNow()
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Robot Controls & Live Camera Vision
+    // -------------------------------------------------------------------------
     fun startManualDrive(direction: String) {
         if (_uiState.value.activeDriveDirection == direction) return
         driveHeartbeatJob?.cancel()
@@ -226,6 +348,75 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
                 repository.sendManualControl(_uiState.value.connection, action = "pan", angle = angle)
                 refreshNow()
             }
+        }
+    }
+
+    fun speakAnnouncement(text: String) {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            repository.sendRobotAction(_uiState.value.connection, action = "speak", text = text.trim())
+                .onSuccess {
+                    _uiState.update { it.copy(toastMessage = "Robot speaking announcement...") }
+                    refreshNow()
+                }
+        }
+    }
+
+    fun sendQuickAction(action: String) {
+        viewModelScope.launch {
+            repository.sendRobotAction(_uiState.value.connection, action = action)
+                .onSuccess {
+                    val label = when (action) {
+                        "sweep" -> "180° servo sweep started"
+                        "rotate_left_90" -> "Turning 90° Left"
+                        "rotate_right_90" -> "Turning 90° Right"
+                        "turn_180" -> "Turning 180°"
+                        "snapshot" -> "Camera snapshot saved"
+                        "autofocus" -> "Camera autofocus triggered"
+                        else -> "Action '$action' sent"
+                    }
+                    _uiState.update { it.copy(toastMessage = label) }
+                    refreshNow()
+                }
+        }
+    }
+
+    fun toggleObstacleAvoidance(enabled: Boolean) {
+        _uiState.update {
+            it.copy(config = it.config.copy(obstacleAvoidanceEnabled = enabled))
+        }
+        viewModelScope.launch {
+            repository.sendRobotAction(
+                _uiState.value.connection,
+                action = "obstacle_toggle",
+                enabled = enabled
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        toastMessage = if (enabled) "Camera Obstacle Avoidance ON" else "Camera Obstacle Avoidance OFF"
+                    )
+                }
+                refreshNow()
+            }
+        }
+    }
+
+    fun toggleLiveCamera(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                liveCameraEnabled = enabled,
+                toastMessage = if (enabled) "Live Camera Vision resumed" else "Live Camera Vision paused"
+            )
+        }
+    }
+
+    fun clearEmergencyStop() {
+        viewModelScope.launch {
+            repository.sendRobotAction(_uiState.value.connection, action = "clear_estop")
+                .onSuccess {
+                    _uiState.update { it.copy(toastMessage = "Emergency Stop cleared — Robot IDLE") }
+                    refreshNow()
+                }
         }
     }
 
