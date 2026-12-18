@@ -60,7 +60,8 @@ GEMINI_MIN_REQUEST_INTERVAL_SEC: float = float(os.getenv("GEMINI_MIN_REQUEST_INT
 GEMINI_MAX_IMAGE_DIM: int = int(os.getenv("GEMINI_MAX_IMAGE_DIM", "1024"))
 
 # Firebase Realtime Database (REST or firebase-admin)
-FIREBASE_URL: str = os.getenv("FIREBASE_URL", "").rstrip("/")
+DEFAULT_FIREBASE_URL: str = "https://classroom-ai-robot-saj01-default-rtdb.firebaseio.com"
+FIREBASE_URL: str = os.getenv("FIREBASE_URL", DEFAULT_FIREBASE_URL).strip().rstrip("/")
 FIREBASE_AUTH_TOKEN: str = os.getenv("FIREBASE_AUTH_TOKEN", "")
 FIREBASE_CREDENTIALS_PATH: str = os.getenv("FIREBASE_CREDENTIALS_PATH", "")
 CLOUD_POLL_INTERVAL_SEC: float = float(os.getenv("CLOUD_POLL_INTERVAL_SEC", "2.0"))
