@@ -61,6 +61,7 @@ class MotorController:
 
         self.head_state: str = self._load_head_state()
         self.current_pan_angle: float = 0.0
+        self.on_head_state_change: Optional[Callable[[str], None]] = None
 
     # -------------------------------------------------------------------------
     # Persistent Head State (survives Pi reboot)
@@ -77,7 +78,13 @@ class MotorController:
             pass
         return "DOWN"
 
-    def _save_head_state(self, state: str) -> None:
+    def set_head_state_from_cloud(self, state: str) -> None:
+        """Restore persisted head state from Firebase (e.g. if head is already UP)."""
+        clean = str(state).strip().upper()
+        if clean in ("UP", "DOWN"):
+            self._save_head_state(clean, notify_cloud=False)
+
+    def _save_head_state(self, state: str, notify_cloud: bool = True) -> None:
         self.head_state = state
         try:
             config.HEAD_STATE_FILE.write_text(
@@ -86,6 +93,11 @@ class MotorController:
             )
         except Exception:
             pass
+        if notify_cloud and state in ("UP", "DOWN") and self.on_head_state_change is not None:
+            try:
+                self.on_head_state_change(state)
+            except Exception:
+                pass
 
     # -------------------------------------------------------------------------
     # Safety, Watchdog & Emergency Stop
@@ -365,7 +377,6 @@ class MotorController:
     # -------------------------------------------------------------------------
     def get_status(self) -> dict[str, object]:
         return {
-            "head_state": self.head_state,
             "pan_angle_deg": round(self.current_pan_angle, 1),
             "estop_active": self._estop_event.is_set(),
             "drive_speed": config.MOTION.default_drive_speed,

@@ -303,5 +303,66 @@ class TestObstacleAvoidance(unittest.TestCase):
             motors.close()
 
 
+class TestLocationHeadStateAndAttendanceRetention(unittest.TestCase):
+    def test_motor_status_excludes_head_state_and_persists_separately(self) -> None:
+        hal = HardwareHAL(simulation_mode=True)
+        motors = MotorController(hal)
+        events: list[str] = []
+        motors.on_head_state_change = events.append
+        try:
+            self.assertNotIn("head_state", motors.get_status())
+            motors.set_head_state_from_cloud("UP")
+            self.assertEqual(motors.head_state, "UP")
+            # Already UP -> lift_head_up skips moving and does not overwrite
+            self.assertTrue(motors.lift_head_up(duration_sec=0.05))
+            self.assertEqual(events, [])
+            # Lowering updates head state via callback
+            self.assertTrue(motors.lower_head_down(duration_sec=0.05))
+            self.assertEqual(events[-1], "DOWN")
+        finally:
+            motors.close()
+
+    def test_rolling_one_month_attendance_retention(self) -> None:
+        from datetime import date
+        from core.cloud_sync import CloudSyncManager, subtract_months
+
+        self.assertEqual(subtract_months(date(2026, 2, 1), 1), date(2026, 1, 1))
+        self.assertEqual(subtract_months(date(2026, 2, 2), 1), date(2026, 1, 2))
+        self.assertEqual(subtract_months(date(2026, 2, 3), 1), date(2026, 1, 3))
+
+        # In-memory simulated Firebase /robot/attendance tree
+        store: dict[str, dict] = {
+            "2026-01-01": {"date": "2026-01-01"},
+            "2026-01-02": {"date": "2026-01-02"},
+            "2026-01-03": {"date": "2026-01-03"},
+            "2026-02-01": {"date": "2026-02-01"},
+        }
+        cloud = CloudSyncManager()
+        cloud.enabled = True
+        cloud.get_node = lambda path: dict(store) if path == "robot/attendance" else None  # type: ignore[method-assign]
+
+        def fake_delete(path: str) -> bool:
+            key = path.rsplit("/", 1)[-1]
+            return store.pop(key, None) is not None
+
+        cloud.delete_node = fake_delete  # type: ignore[method-assign]
+
+        # On 1/2/2026 -> 1/1/2026 is still inside the 1-month window
+        self.assertEqual(cloud.prune_old_attendance(reference_date=date(2026, 2, 1)), [])
+        self.assertIn("2026-01-01", store)
+
+        # On 2/2/2026 -> 1/1/2026 is automatically deleted
+        store["2026-02-02"] = {"date": "2026-02-02"}
+        self.assertEqual(cloud.prune_old_attendance(reference_date=date(2026, 2, 2)), ["2026-01-01"])
+        self.assertNotIn("2026-01-01", store)
+        self.assertIn("2026-01-02", store)
+
+        # On 3/2/2026 -> 2/1/2026 is automatically deleted
+        store["2026-02-03"] = {"date": "2026-02-03"}
+        self.assertEqual(cloud.prune_old_attendance(reference_date=date(2026, 2, 3)), ["2026-01-02"])
+        self.assertNotIn("2026-01-02", store)
+        self.assertIn("2026-01-03", store)
+
+
 if __name__ == "__main__":
     unittest.main()

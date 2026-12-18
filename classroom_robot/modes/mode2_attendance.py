@@ -321,7 +321,10 @@ class AttendanceMode(BaseMode):
         ]
 
         csv_path = self._save_attendance_csv(today_str, present_records + absent_records)
-        self.ctx.cloud.upload_attendance(today_str, present_records, absent=absent_records)
+        current_loc = self.ctx.cloud._last_location_val or config.ROBOT_DEFAULT_LOCATION
+        self.ctx.cloud.upload_attendance(
+            today_str, present_records, absent=absent_records, location=current_loc
+        )
 
         if present_records:
             names_spoken = ", ".join(r["name"] for r in present_records[:10])

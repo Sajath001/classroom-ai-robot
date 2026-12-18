@@ -88,6 +88,7 @@ class ClassroomRobotController:
         self._shutdown_event = threading.Event()
 
         self.state: RobotState = RobotState.IDLE
+        self.current_location: str = config.ROBOT_DEFAULT_LOCATION
         self._active_mode: Optional[BaseMode] = None
         self._mode_thread: Optional[threading.Thread] = None
         self._start_time = time.monotonic()
@@ -122,9 +123,11 @@ class ClassroomRobotController:
         }
 
         # Wire Firebase Cloud Callbacks
+        self.motors.on_head_state_change = self.cloud.upload_head_state
         self.cloud.on_command = self._on_cloud_command
         self.cloud.on_manual_control = self._on_manual_control
         self.cloud.on_syllabus_update = self._on_syllabus_update
+        self.cloud.on_location_update = self._on_location_update
 
         # Background Telemetry Heartbeat Thread
         self._telemetry_thread = threading.Thread(
@@ -133,11 +136,40 @@ class ClassroomRobotController:
 
     def start(self) -> None:
         self.camera.start()
+        if self.cloud.enabled:
+            persisted_head = self.cloud.get_persisted_head_state()
+            if persisted_head in ("UP", "DOWN"):
+                self.motors.set_head_state_from_cloud(persisted_head)
+                self.logger.info("Restored persisted head state from Firebase: %s", persisted_head)
+            elif self.motors.head_state == "UP":
+                self.cloud.upload_head_state("UP")
+
+            persisted_loc = self.cloud.get_persisted_location()
+            if persisted_loc:
+                self.current_location = persisted_loc
+                self.cloud._last_location_val = persisted_loc
+            else:
+                self.cloud.upload_location(self.current_location)
+
         self.cloud.start_listening()
         self._telemetry_thread.start()
         mode_tag = "SIMULATION MODE (PC)" if config.SIMULATION_MODE else "RASPBERRY PI 5 HARDWARE"
-        self.logger.info("Classroom Robot Controller started [%s].", mode_tag)
+        self.logger.info(
+            "Classroom Robot Controller started [%s | Location: %s].",
+            mode_tag,
+            self.current_location,
+        )
         self.audio.speak("Classroom assistant robot online and ready.")
+
+    def set_location(self, location: str, publish: bool = True) -> None:
+        clean = str(location).strip()
+        if not clean:
+            return
+        self.current_location = clean
+        if publish:
+            self.cloud.upload_location(clean)
+        self.logger.info("Robot classroom location -> %s", clean)
+        self.cloud.upload_log("INFO", "LOCATION", f"Robot location updated to {clean}")
 
     # -------------------------------------------------------------------------
     # State Transitions
@@ -212,6 +244,9 @@ class ClassroomRobotController:
     def _on_cloud_command(self, cmd: Dict[str, Any]) -> None:
         raw_mode = str(cmd.get("mode", "")).strip().lower()
         self.logger.info("Cloud command received: %s", cmd)
+        loc = str(cmd.get("location") or cmd.get("class_name") or "").strip()
+        if loc:
+            self.set_location(loc)
         if raw_mode in ("estop", "emergency_stop"):
             self.transition_to(RobotState.EMERGENCY_STOP)
             self.cloud.upload_command_ack("EMERGENCY_STOP", "accepted")
@@ -274,6 +309,11 @@ class ClassroomRobotController:
             return
         if action == "snapshot":
             self._publish_live_camera_frame(save_snapshot_disk=True)
+            return
+        if action == "set_location":
+            loc = str(ctrl.get("location") or ctrl.get("class_name") or "").strip()
+            if loc:
+                self.set_location(loc)
             return
         if action == "obstacle_toggle":
             if "enabled" in ctrl:
@@ -347,6 +387,9 @@ class ClassroomRobotController:
         )
         self.audio.speak("New course syllabus received from mobile app.")
 
+    def _on_location_update(self, location: str) -> None:
+        self.set_location(location, publish=False)
+
     # -------------------------------------------------------------------------
     # Telemetry & Shutdown
     # -------------------------------------------------------------------------
@@ -354,6 +397,7 @@ class ClassroomRobotController:
         while not self._shutdown_event.is_set():
             status = {
                 "state": self.state.value,
+                "current_location": self.current_location,
                 "uptime_sec": round(time.monotonic() - self._start_time, 1),
                 "motors": self.motors.get_status(),
                 "gemini_mock": self.gemini.mock_mode,
@@ -403,6 +447,7 @@ def interactive_console(robot: ClassroomRobotController) -> None:
         "  3 | Lab Assistant Mode (Voice Request & Component Delivery)\n"
         "  4 | Circuit Debugger Mode (Vision Analysis & Fix Loop)\n"
         "  5 | Exam Proctor Mode (Hall Patrol & Head-Pose Detection)\n"
+        "  l | Set classroom location (1st Year, 2nd Year, 3rd Year, ...)\n"
         "  s | Stop current mode (IDLE)\n"
         "  e | Emergency Stop\n"
         "  t | Run quick hardware/AI self-test\n"
@@ -419,7 +464,12 @@ def interactive_console(robot: ClassroomRobotController) -> None:
 
         if cmd in ("q", "quit", "exit"):
             break
-        if cmd == "s":
+        if cmd == "l":
+            print("Classes:", ", ".join(config.CLASSROOM_LOCATIONS))
+            new_loc = input("Enter classroom location (e.g. 1st Year, 2nd Year, 3rd Year): ").strip()
+            if new_loc:
+                robot.set_location(new_loc)
+        elif cmd == "s":
             robot.transition_to(RobotState.IDLE)
         elif cmd == "e":
             robot.transition_to(RobotState.EMERGENCY_STOP)

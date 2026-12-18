@@ -67,6 +67,19 @@ FIREBASE_CREDENTIALS_PATH: str = os.getenv("FIREBASE_CREDENTIALS_PATH", "")
 CLOUD_POLL_INTERVAL_SEC: float = float(os.getenv("CLOUD_POLL_INTERVAL_SEC", "2.0"))
 TELEMETRY_INTERVAL_SEC: float = float(os.getenv("TELEMETRY_INTERVAL_SEC", "5.0"))
 
+# Classroom Location & Rolling 1-Month Attendance Retention
+ROBOT_DEFAULT_LOCATION: str = os.getenv("ROBOT_LOCATION", "1st Year").strip() or "1st Year"
+CLASSROOM_LOCATIONS: tuple[str, ...] = (
+    "1st Year",
+    "2nd Year",
+    "3rd Year",
+    "Robotics Lab",
+    "Exam Hall",
+    "Staff Room",
+)
+ATTENDANCE_RETENTION_MONTHS: int = int(os.getenv("ATTENDANCE_RETENTION_MONTHS", "1"))
+ATTENDANCE_CLEANUP_CHECK_SEC: float = float(os.getenv("ATTENDANCE_CLEANUP_CHECK_SEC", "60.0"))
+
 # =============================================================================
 # RASPBERRY PI 5 GPIO PIN MAPPINGS (BCM NUMBERING)
 # Compatible with gpiozero + lgpio pin factory (RP1 chip on Pi 5)
