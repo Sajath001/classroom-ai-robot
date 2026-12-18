@@ -383,5 +383,83 @@ class TestLocationHeadStateAndAttendanceRetention(unittest.TestCase):
         self.assertIn("2026-01-03", store)
 
 
+class TestGuided3StepFaceEnrollment(unittest.TestCase):
+    def test_3step_blink_left_right_enrollment_and_multi_angle_loading(self) -> None:
+        import tempfile
+        from unittest.mock import MagicMock
+        import numpy as np
+        from core import face_enrollment as fe
+        from modes import mode2_attendance as m2
+
+        orig_dir = config.STUDENT_FACES_DIR
+        orig_fe_meta = fe.STUDENTS_META_PATH
+        orig_m2_meta = m2.STUDENTS_META_PATH
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            config.STUDENT_FACES_DIR = tmp_path
+            fe.STUDENTS_META_PATH = tmp_path / "students.json"
+            m2.STUDENTS_META_PATH = tmp_path / "students.json"
+            try:
+                fake_frame = np.full((240, 320, 3), 120, dtype=np.uint8)
+                cam = MagicMock()
+                cam.capture_frame.return_value = fake_frame
+                cam.encode_base64_thumbnail.return_value = "ZmFrZQ=="
+
+                status_events: list[dict] = []
+                student_uploads: list[tuple[str, dict]] = []
+                cloud = MagicMock()
+                cloud.upload_enrollment_status.side_effect = status_events.append
+                cloud.upload_enrolled_student.side_effect = lambda student_id, student_data: student_uploads.append(
+                    (student_id, student_data)
+                )
+
+                enroller = fe.FaceEnrollmentManager(camera=cam, audio=None, cloud=cloud)
+                # Sequence: Step 1 (open -> blink closed -> reopen), Step 2 (yaw=-22°), Step 3 (yaw=+24°)
+                pose_seq = iter(
+                    [
+                        fe.FacePoseMetrics(face_detected=True, yaw_deg=0.0, ear=0.30, sharpness=80.0),
+                        fe.FacePoseMetrics(face_detected=True, yaw_deg=1.0, ear=0.16, sharpness=85.0),
+                        fe.FacePoseMetrics(face_detected=True, yaw_deg=0.0, ear=0.31, sharpness=90.0),
+                        fe.FacePoseMetrics(face_detected=True, yaw_deg=-22.0, ear=0.28, sharpness=88.0),
+                        fe.FacePoseMetrics(face_detected=True, yaw_deg=24.0, ear=0.28, sharpness=87.0),
+                    ]
+                )
+                enroller.analyzer.analyze = lambda _f: next(  # type: ignore[method-assign]
+                    pose_seq,
+                    fe.FacePoseMetrics(face_detected=True, yaw_deg=24.0, ear=0.28, sharpness=87.0),
+                )
+
+                orig_capture = enroller._capture_step_frame
+                enroller._capture_step_frame = lambda pose, timeout_sec=18.0, min_wait_sec=0.0, on_frame=None: orig_capture(  # type: ignore[method-assign]
+                    pose=pose, timeout_sec=timeout_sec, min_wait_sec=0.0, on_frame=on_frame
+                )
+
+                rec = enroller.enroll_student_guided_3step(
+                    student_id="STU_OWSHIK",
+                    name="Owshik",
+                    class_year="1st Year",
+                    timeout_per_step_sec=3.0,
+                )
+                self.assertEqual(rec["name"], "Owshik")
+                self.assertEqual(rec["pose_verified"], {"straight": True, "left": True, "right": True})
+                self.assertEqual(set(rec["images"].keys()), {"straight", "left", "right"})
+                for fname in rec["images"].values():
+                    self.assertTrue((tmp_path / fname).exists())
+                self.assertEqual(status_events[-1]["status"], "COMPLETED")
+                self.assertEqual(len(student_uploads), 1)
+                self.assertEqual(student_uploads[0][0], "STU_OWSHIK")
+
+                # Attendance backend must load all 3 angle templates for Owshik
+                backend = m2.FaceRecognizerBackend()
+                self.assertEqual(len(backend.enrolled_roster), 1)
+                self.assertEqual(backend.known_ids.count("STU_OWSHIK"), 3)
+                enroller.close()
+            finally:
+                config.STUDENT_FACES_DIR = orig_dir
+                fe.STUDENTS_META_PATH = orig_fe_meta
+                m2.STUDENTS_META_PATH = orig_m2_meta
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -106,42 +106,65 @@ class FaceRecognizerBackend:
             name = str(entry.get("name", student_id))
             self.enrolled_roster.append({"student_id": student_id, "name": name})
 
-            enc_file = entry.get("encoding_file")
-            img_file = entry.get("image_file")
+            # Collect all angle encodings (multi-angle: straight, left, right)
+            enc_files: List[str] = []
+            if isinstance(entry.get("encoding_files"), list):
+                enc_files.extend(str(f) for f in entry["encoding_files"] if f)
+            if entry.get("encoding_file") and str(entry["encoding_file"]) not in enc_files:
+                enc_files.append(str(entry["encoding_file"]))
 
-            if self.backend == "dlib" and enc_file:
-                enc_path = config.STUDENT_FACES_DIR / enc_file
-                if enc_path.exists():
-                    self.known_ids.append(student_id)
-                    self.known_names.append(name)
-                    self.known_encodings.append(np.load(enc_path))
+            loaded_dlib = False
+            if self.backend == "dlib" and enc_files:
+                for ef in enc_files:
+                    enc_path = config.STUDENT_FACES_DIR / ef
+                    if enc_path.exists():
+                        self.known_ids.append(student_id)
+                        self.known_names.append(name)
+                        self.known_encodings.append(np.load(enc_path))
+                        loaded_dlib = True
+                if loaded_dlib:
                     continue
 
-            if img_file:
-                img_path = config.STUDENT_FACES_DIR / img_file
-                if img_path.exists():
-                    img = cv2.imread(str(img_path))
-                    if img is None:
-                        continue
-                    if self.backend == "opencv-sface":
-                        feat = self._extract_sface_feature(img)
-                        if feat is not None:
-                            self.known_ids.append(student_id)
-                            self.known_names.append(name)
-                            self.known_encodings.append(feat)
-                            continue
-                    elif self.backend == "dlib":
-                        rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-                        encs = self._fr.face_encodings(rgb)
-                        if encs:
-                            self.known_ids.append(student_id)
-                            self.known_names.append(name)
-                            self.known_encodings.append(encs[0])
-                            continue
+            # Collect all angle images (straight, left, right + legacy image_file)
+            img_files: List[str] = []
+            images_dict = entry.get("images")
+            if isinstance(images_dict, dict):
+                for pose_key in ("straight", "left", "right"):
+                    fname = images_dict.get(pose_key)
+                    if fname and str(fname) not in img_files:
+                        img_files.append(str(fname))
+                for fname in images_dict.values():
+                    if fname and str(fname) not in img_files:
+                        img_files.append(str(fname))
+            if entry.get("image_file") and str(entry["image_file"]) not in img_files:
+                img_files.append(str(entry["image_file"]))
 
-                    self.known_ids.append(student_id)
-                    self.known_names.append(name)
-                    self.known_hists.append(self._compute_face_hist(img))
+            for img_file in img_files:
+                img_path = config.STUDENT_FACES_DIR / img_file
+                if not img_path.exists():
+                    continue
+                img = cv2.imread(str(img_path))
+                if img is None:
+                    continue
+                if self.backend == "opencv-sface":
+                    feat = self._extract_sface_feature(img)
+                    if feat is not None:
+                        self.known_ids.append(student_id)
+                        self.known_names.append(name)
+                        self.known_encodings.append(feat)
+                        continue
+                elif self.backend == "dlib":
+                    rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+                    encs = self._fr.face_encodings(rgb)
+                    if encs:
+                        self.known_ids.append(student_id)
+                        self.known_names.append(name)
+                        self.known_encodings.append(encs[0])
+                        continue
+
+                self.known_ids.append(student_id)
+                self.known_names.append(name)
+                self.known_hists.append(self._compute_face_hist(img))
 
     def _extract_sface_feature(self, img_bgr: np.ndarray) -> np.ndarray | None:
         h, w = img_bgr.shape[:2]

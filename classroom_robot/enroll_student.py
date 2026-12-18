@@ -1,96 +1,114 @@
 """
-Student Face Enrollment Utility for Mode 2 (Attendance).
+Student Face ID Enrollment Utility for Mode 2 (Attendance).
 
-Usage:
-  # Enroll from live camera (PC webcam in SIMULATION_MODE or Pi Camera Module 3 on Pi 5)
-  python enroll_student.py --id STU001 --name "Alice Sharma"
+Supports 3 modes:
+  1. Guided 3-Step Live Camera Enrollment (Blink Straight -> Turn Left -> Turn Right):
+       python enroll_student.py --id STU005 --name "Owshik" --class "1st Year"
 
-  # Enroll from an existing photo file
-  python enroll_student.py --id STU002 --name "Bob Verma" --image path/to/bob.jpg
+  2. Enroll from 1 or 3 existing student photo files:
+       python enroll_student.py --id STU005 --name "Owshik" --image straight.jpg --left left.jpg --right right.jpg
+
+  3. Bulk-enroll an entire folder of student photos in one command:
+       python enroll_student.py --folder path/to/student_photos --class "1st Year"
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import sys
-from pathlib import Path
-
-import cv2
-import numpy as np
 
 import config
+from core.audio import AudioManager
 from core.camera import CameraManager
-
-STUDENTS_META_PATH = config.STUDENT_FACES_DIR / "students.json"
-
-
-def enroll_student(student_id: str, name: str, image_path: str | None = None) -> None:
-    if image_path:
-        src = Path(image_path)
-        if not src.exists():
-            print(f"[ERROR] Image not found: {src}")
-            sys.exit(1)
-        frame = cv2.imread(str(src))
-        if frame is None:
-            print(f"[ERROR] Could not decode image: {src}")
-            sys.exit(1)
-    else:
-        cam = CameraManager()
-        cam.start()
-        try:
-            print("Capturing student face from camera...")
-            cam.trigger_autofocus()
-            frame = cam.capture_frame()
-        finally:
-            cam.close()
-
-    safe_id = "".join(c if c.isalnum() or c in "-_" else "_" for c in student_id)
-    saved_img_name = f"{safe_id}.jpg"
-    saved_img_path = config.STUDENT_FACES_DIR / saved_img_name
-    cv2.imwrite(str(saved_img_path), frame)
-
-    encoding_file = None
-    try:
-        import face_recognition
-
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        encs = face_recognition.face_encodings(rgb)
-        if encs:
-            encoding_file = f"{safe_id}.npy"
-            np.save(config.STUDENT_FACES_DIR / encoding_file, encs[0])
-            print(f"[OK] Saved 128-d face encoding -> {encoding_file}")
-        else:
-            print("[WARN] face_recognition found no face in frame; saved raw image for OpenCV fallback.")
-    except ImportError:
-        print("[INFO] `face_recognition` not installed; enrolled image for OpenCV fallback.")
-
-    if STUDENTS_META_PATH.exists():
-        meta = json.loads(STUDENTS_META_PATH.read_text(encoding="utf-8"))
-    else:
-        meta = {"students": []}
-
-    students = [s for s in meta.get("students", []) if s.get("id") != student_id]
-    students.append(
-        {
-            "id": student_id,
-            "name": name,
-            "image_file": saved_img_name,
-            "encoding_file": encoding_file,
-        }
-    )
-    meta["students"] = students
-    STUDENTS_META_PATH.write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    print(f"[SUCCESS] Enrolled student '{name}' (ID: {student_id}) -> {STUDENTS_META_PATH}")
+from core.cloud_sync import CloudSyncManager
+from core.face_enrollment import FaceEnrollmentManager, safe_student_id
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Enroll a student face for Mode 2 Attendance.")
-    parser.add_argument("--id", required=True, help="Unique student ID (e.g. STU001)")
-    parser.add_argument("--name", required=True, help="Student full name")
-    parser.add_argument("--image", default=None, help="Optional path to student photo")
+    parser = argparse.ArgumentParser(
+        description="Enroll student Face ID (3-step guided blink/left/right or image/folder upload)."
+    )
+    parser.add_argument("--id", dest="student_id", default=None, help="Unique student ID (e.g. STU005)")
+    parser.add_argument("--name", default=None, help="Student full name (e.g. Owshik)")
+    parser.add_argument("--class", dest="class_year", default="", help="Class / Year (e.g. 1st Year)")
+    parser.add_argument("--image", default=None, help="Path to straight/front student photo")
+    parser.add_argument("--left", default=None, help="Optional path to left-side student photo")
+    parser.add_argument("--right", default=None, help="Optional path to right-side student photo")
+    parser.add_argument("--folder", default=None, help="Bulk-enroll all student photos from a folder")
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=18.0,
+        help="Seconds to wait per pose step during live 3-step guided scan",
+    )
     args = parser.parse_args()
-    enroll_student(args.id, args.name, args.image)
+
+    cloud = CloudSyncManager()
+
+    # Mode 3: Bulk folder enrollment
+    if args.folder:
+        enroller = FaceEnrollmentManager(cloud=cloud)
+        try:
+            records = enroller.enroll_from_folder(args.folder, class_year=args.class_year)
+            print(f"[SUCCESS] Bulk-enrolled {len(records)} student(s) from {args.folder}")
+            for rec in records:
+                print(f"  - {rec['id']} | {rec['name']} | angles={list(rec['images'].keys())}")
+        finally:
+            enroller.close()
+            cloud.stop()
+        return
+
+    if not args.name:
+        print("[ERROR] Provide --name (e.g. --name \"Owshik\") or --folder <dir>.")
+        sys.exit(1)
+
+    student_id = args.student_id or safe_student_id(args.name).upper()
+
+    # Mode 2: Existing photo file(s)
+    if args.image:
+        enroller = FaceEnrollmentManager(cloud=cloud)
+        try:
+            rec = enroller.enroll_from_image_paths(
+                student_id=student_id,
+                name=args.name,
+                straight_path=args.image,
+                left_path=args.left,
+                right_path=args.right,
+                class_year=args.class_year,
+            )
+            print(
+                f"[SUCCESS] Enrolled {rec['name']} ({rec['id']}) with angles={list(rec['images'].keys())}"
+            )
+        finally:
+            enroller.close()
+            cloud.stop()
+        return
+
+    # Mode 1: Guided 3-Step Live Camera Enrollment (Blink Straight -> Left -> Right)
+    cam = CameraManager()
+    audio = AudioManager()
+    enroller = FaceEnrollmentManager(camera=cam, audio=audio, cloud=cloud)
+    cam.start()
+    try:
+        print("\n=== 3-Step Guided Face ID Enrollment ===")
+        print(f"Student: {args.name} ({student_id})")
+        print("  Step 1: Look straight at camera & BLINK eyes")
+        print("  Step 2: Turn head LEFT")
+        print("  Step 3: Turn head RIGHT\n")
+        rec = enroller.enroll_student_guided_3step(
+            student_id=student_id,
+            name=args.name,
+            class_year=args.class_year or config.ROBOT_DEFAULT_LOCATION,
+            timeout_per_step_sec=args.timeout,
+        )
+        print(
+            f"[SUCCESS] Enrolled {rec['name']} ({rec['id']}) -> angles={list(rec['images'].keys())}"
+        )
+    finally:
+        enroller.close()
+        cam.close()
+        audio.close()
+        cloud.stop()
 
 
 if __name__ == "__main__":

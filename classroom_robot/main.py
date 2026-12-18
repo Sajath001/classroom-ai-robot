@@ -23,6 +23,7 @@ import config
 from core.audio import AudioManager
 from core.camera import CameraManager
 from core.cloud_sync import CloudSyncManager
+from core.face_enrollment import FaceEnrollmentManager, safe_student_id
 from core.gemini_client import GeminiClient
 from core.hardware_hal import HardwareHAL
 from core.motors import MotorController
@@ -103,6 +104,10 @@ class ClassroomRobotController:
         self.navigator = ObstacleAvoider(
             self.motors, self.camera, self.audio, self.cloud
         )
+        self.enroller = FaceEnrollmentManager(
+            camera=self.camera, audio=self.audio, cloud=self.cloud
+        )
+        self._enroll_lock = threading.Lock()
 
         self.ctx = RobotContext(
             motors=self.motors,
@@ -128,6 +133,7 @@ class ClassroomRobotController:
         self.cloud.on_manual_control = self._on_manual_control
         self.cloud.on_syllabus_update = self._on_syllabus_update
         self.cloud.on_location_update = self._on_location_update
+        self.cloud.on_enroll_request = self._on_enroll_request
 
         # Background Telemetry Heartbeat Thread
         self._telemetry_thread = threading.Thread(
@@ -315,6 +321,9 @@ class ClassroomRobotController:
             if loc:
                 self.set_location(loc)
             return
+        if action == "enroll_face":
+            self._on_enroll_request(ctrl)
+            return
         if action == "obstacle_toggle":
             if "enabled" in ctrl:
                 config.OBSTACLE.enabled = bool(ctrl["enabled"])
@@ -404,6 +413,55 @@ class ClassroomRobotController:
     def _on_location_update(self, location: str) -> None:
         self.set_location(location, publish=False)
 
+    def _on_enroll_request(self, req: Dict[str, Any]) -> None:
+        """Handle real-time Tutor Face ID enrollment requests from Firebase."""
+        name = str(req.get("name", "")).strip()
+        if not name:
+            return
+        student_id = str(req.get("student_id") or req.get("id") or safe_student_id(name).upper()).strip()
+        class_year = str(req.get("class_year") or req.get("location") or self.current_location).strip()
+        images_b64 = req.get("images_b64")
+        single_b64 = req.get("image_b64")
+
+        def _worker() -> None:
+            if not self._enroll_lock.acquire(blocking=False):
+                self.logger.warning("Face enrollment already in progress; ignoring duplicate request.")
+                return
+            try:
+                self.logger.info("Starting real-time Face ID enrollment for %s (%s)...", name, student_id)
+                if isinstance(images_b64, dict) and images_b64:
+                    self.enroller.enroll_from_base64(student_id, name, images_b64, class_year=class_year)
+                elif isinstance(single_b64, str) and single_b64.strip():
+                    self.enroller.enroll_from_base64(
+                        student_id, name, {"straight": single_b64.strip()}, class_year=class_year
+                    )
+                else:
+                    timeout_sec = float(req.get("timeout_per_step_sec", 18.0))
+                    self.enroller.enroll_student_guided_3step(
+                        student_id=student_id,
+                        name=name,
+                        class_year=class_year,
+                        timeout_per_step_sec=timeout_sec,
+                    )
+                # Refresh AttendanceMode recognizer immediately so new student is active
+                att_mode = self.modes.get(RobotState.ATTENDANCE)
+                if att_mode is not None and hasattr(att_mode, "recognizer"):
+                    att_mode.recognizer.load_enrolled_students()  # type: ignore[attr-defined]
+            except Exception as exc:
+                self.logger.exception("Face enrollment failed for %s: %s", name, exc)
+                self.cloud.upload_enrollment_status(
+                    {
+                        "student_id": student_id,
+                        "name": name,
+                        "status": "FAILED",
+                        "instruction": f"Enrollment failed: {exc}",
+                    }
+                )
+            finally:
+                self._enroll_lock.release()
+
+        threading.Thread(target=_worker, name=f"Enroll-{student_id}", daemon=True).start()
+
     # -------------------------------------------------------------------------
     # Telemetry & Shutdown
     # -------------------------------------------------------------------------
@@ -448,6 +506,7 @@ class ClassroomRobotController:
         self._stop_active_mode()
         self.motors.stop_drive()
         self.cloud.stop()
+        self.enroller.close()
         self.camera.close()
         self.audio.close()
         self.motors.close()
@@ -464,6 +523,7 @@ def interactive_console(robot: ClassroomRobotController) -> None:
         "  3 | Lab Assistant Mode (Voice Request & Component Delivery)\n"
         "  4 | Circuit Debugger Mode (Vision Analysis & Fix Loop)\n"
         "  5 | Exam Proctor Mode (Hall Patrol & Head-Pose Detection)\n"
+        "  f  | Enroll Student Face ID (3-step: Blink Straight -> Left -> Right)\n"
         "  l  | Set classroom location (1st Year, 2nd Year, 3rd Year, ...)\n"
         "  cu | Chin UP (tilt servo up)   | cd | Chin DOWN   | cc | Chin Center\n"
         "  s  | Stop current mode (IDLE)\n"
@@ -482,7 +542,15 @@ def interactive_console(robot: ClassroomRobotController) -> None:
 
         if cmd in ("q", "quit", "exit"):
             break
-        if cmd == "l":
+        if cmd == "f":
+            sname = input("Student Name (e.g. Owshik): ").strip()
+            if sname:
+                sid = input(f"Student ID [default {safe_student_id(sname).upper()}]: ").strip()
+                sid = sid or safe_student_id(sname).upper()
+                robot.enroller.enroll_student_guided_3step(
+                    student_id=sid, name=sname, class_year=robot.current_location
+                )
+        elif cmd == "l":
             print("Classes:", ", ".join(config.CLASSROOM_LOCATIONS))
             new_loc = input("Enter classroom location (e.g. 1st Year, 2nd Year, 3rd Year): ").strip()
             if new_loc:

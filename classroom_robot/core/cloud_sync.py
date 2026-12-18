@@ -70,12 +70,14 @@ class CloudSyncManager:
         self.on_config_update: Optional[Callable[[Dict[str, Any]], None]] = None
         self.on_syllabus_update: Optional[Callable[[Dict[str, Any]], None]] = None
         self.on_location_update: Optional[Callable[[str], None]] = None
+        self.on_enroll_request: Optional[Callable[[Dict[str, Any]], None]] = None
 
         self._last_command_ts: Any = None
         self._last_manual_ts: Any = None
         self._last_config_hash: str = ""
         self._last_syllabus_hash: str = ""
         self._last_location_val: str = ""
+        self._last_enroll_ts: Any = None
 
         self._init_backend()
 
@@ -370,6 +372,17 @@ class CloudSyncManager:
         }
         self._enqueue_upload("SET", "robot/live_camera", payload, critical=False)
 
+    def upload_enrollment_status(self, payload: Dict[str, Any]) -> None:
+        """Publish live 3-step enrollment progress to `/robot/enrollment_status`."""
+        self._enqueue_upload("SET", "robot/enrollment_status", payload, critical=False)
+
+    def upload_enrolled_student(self, student_id: str, student_data: Dict[str, Any]) -> None:
+        """Store enrolled student profile under `/robot/students/<student_id>`."""
+        safe_id = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(student_id).strip())
+        if not safe_id:
+            return
+        self._enqueue_upload("SET", f"robot/students/{safe_id}", student_data, critical=True)
+
     # -------------------------------------------------------------------------
     # Background Listener & Async Upload Worker
     # -------------------------------------------------------------------------
@@ -472,6 +485,14 @@ class CloudSyncManager:
             self._last_location_val = remote_loc
             if self.on_location_update:
                 self.on_location_update(remote_loc)
+
+        enroll_req = self.get_node("robot/enroll_request")
+        if isinstance(enroll_req, dict) and enroll_req.get("name"):
+            ts = enroll_req.get("timestamp") or json.dumps(enroll_req, sort_keys=True)
+            if ts != self._last_enroll_ts:
+                self._last_enroll_ts = ts
+                if self.on_enroll_request:
+                    self.on_enroll_request(enroll_req)
 
     @staticmethod
     def _apply_motion_config(cfg: Dict[str, Any]) -> None:
