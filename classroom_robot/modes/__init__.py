@@ -12,6 +12,7 @@ from core.camera import CameraManager
 from core.cloud_sync import CloudSyncManager
 from core.gemini_client import GeminiClient
 from core.motors import MotorController
+from core.obstacle_avoidance import ObstacleAvoider
 
 
 @dataclass
@@ -23,6 +24,7 @@ class RobotContext:
     audio: AudioManager
     cloud: CloudSyncManager
     gemini: GeminiClient
+    navigator: ObstacleAvoider
 
 
 class BaseMode(ABC):

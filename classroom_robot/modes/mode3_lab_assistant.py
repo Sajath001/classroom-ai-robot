@@ -175,9 +175,9 @@ class LabAssistantMode(BaseMode):
         self.ctx.cloud.upload_log("INFO", self.NAME, f"Delivered: {summary}")
 
     def _navigate_to_storage(self, drive_sec: float) -> bool:
-        self.logger.info("Navigating to lab storage bench (%.1fs)...", drive_sec)
-        if not self.ctx.motors.drive_for_duration(
-            "forward", drive_sec, stop_event=self.stop_event
+        self.logger.info("Navigating to lab storage bench with obstacle avoidance (%.1fs)...", drive_sec)
+        if not self.ctx.navigator.navigate_to_target(
+            drive_sec, stop_event=self.stop_event
         ):
             return False
         if not self.ctx.motors.drive_for_duration(
@@ -187,13 +187,13 @@ class LabAssistantMode(BaseMode):
         return True
 
     def _navigate_to_student(self, drive_sec: float) -> bool:
-        self.logger.info("Navigating back to student workstation (%.1fs)...", drive_sec)
+        self.logger.info("Navigating back to student workstation with obstacle avoidance (%.1fs)...", drive_sec)
         if not self.ctx.motors.drive_for_duration(
-            "left", config.MOTION.lab_turn_90_sec, stop_event=self.stop_event
+            "left", config.MOTION.lab_turn_90_sec * 2.0, stop_event=self.stop_event
         ):
             return False
-        if not self.ctx.motors.drive_for_duration(
-            "backward", drive_sec, stop_event=self.stop_event
+        if not self.ctx.navigator.navigate_to_target(
+            drive_sec, stop_event=self.stop_event
         ):
             return False
         return True

@@ -350,6 +350,19 @@ class CloudSyncManager:
         if "enable_research" in cfg:
             config.AUDIO.enable_research = bool(cfg["enable_research"])
             logger.info("Cloud config updated: AUDIO.enable_research = %s", config.AUDIO.enable_research)
+        if "obstacle_avoidance_enabled" in cfg:
+            config.OBSTACLE.enabled = bool(cfg["obstacle_avoidance_enabled"])
+            logger.info("Cloud config updated: OBSTACLE.enabled = %s", config.OBSTACLE.enabled)
+        if "obstacle_backup_sec" in cfg:
+            try:
+                val = max(0.2, min(5.0, float(cfg["obstacle_backup_sec"])))
+                config.OBSTACLE.backup_sec = val
+                logger.info("Cloud config updated: OBSTACLE.backup_sec = %s", val)
+            except (TypeError, ValueError):
+                logger.warning(
+                    "Ignoring invalid cloud config value for obstacle_backup_sec: %r",
+                    cfg["obstacle_backup_sec"],
+                )
 
     def stop(self) -> None:
         self._stop_event.set()

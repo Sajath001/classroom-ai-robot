@@ -26,6 +26,7 @@ from core.cloud_sync import CloudSyncManager
 from core.gemini_client import GeminiClient
 from core.hardware_hal import HardwareHAL
 from core.motors import MotorController
+from core.obstacle_avoidance import ObstacleAvoider
 from modes import BaseMode, RobotContext
 from modes.mode1_tutor import TutorMode
 from modes.mode2_attendance import AttendanceMode
@@ -98,6 +99,9 @@ class ClassroomRobotController:
         self.audio = AudioManager()
         self.cloud = CloudSyncManager()
         self.gemini = GeminiClient()
+        self.navigator = ObstacleAvoider(
+            self.motors, self.camera, self.audio, self.cloud
+        )
 
         self.ctx = RobotContext(
             motors=self.motors,
@@ -105,6 +109,7 @@ class ClassroomRobotController:
             audio=self.audio,
             cloud=self.cloud,
             gemini=self.gemini,
+            navigator=self.navigator,
         )
 
         # Instantiate All 5 Operational Modes
@@ -271,6 +276,7 @@ class ClassroomRobotController:
                 "tamil_voice": config.AUDIO.tamil_voice,
                 "english_voice": config.AUDIO.english_voice,
                 "enable_research": config.AUDIO.enable_research,
+                "obstacle_avoidance": config.OBSTACLE.enabled,
             }
             self.cloud.upload_status(status)
             self._shutdown_event.wait(config.TELEMETRY_INTERVAL_SEC)

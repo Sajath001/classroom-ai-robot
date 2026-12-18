@@ -177,8 +177,7 @@ class ExamProctorMode(BaseMode):
                 self.logger.info(
                     "Patrol cycle %d/%d: advancing along aisle...", cycle, max_patrol_cycles
                 )
-                if not self.ctx.motors.drive_for_duration(
-                    "forward",
+                if not self.ctx.navigator.navigate_to_target(
                     config.MOTION.patrol_segment_sec,
                     speed=config.MOTION.patrol_speed,
                     stop_event=self.stop_event,

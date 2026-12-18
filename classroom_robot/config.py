@@ -177,6 +177,30 @@ class AudioConfig:
 AUDIO = AudioConfig()
 
 # =============================================================================
+# CAMERA-BASED OBSTACLE AVOIDANCE & DETOUR NAVIGATION
+# =============================================================================
+@dataclass
+class ObstacleConfig:
+    enabled: bool = _env_bool("OBSTACLE_AVOIDANCE_ENABLED", True)
+    check_interval_sec: float = 0.15
+    roi_top_frac: float = 0.45
+    roi_bottom_frac: float = 0.95
+    edge_density_threshold: float = 0.085
+    large_contour_area_frac: float = 0.14
+    person_face_width_frac: float = 0.16
+    clear_score_threshold: float = 0.55
+    backup_sec: float = 0.8
+    backup_speed: float = 0.45
+    scan_pan_angle_deg: float = 50.0
+    detour_turn_sec: float = 0.65
+    detour_sidestep_sec: float = 1.2
+    recenter_after_pass: bool = True
+    max_detour_attempts: int = 3
+
+
+OBSTACLE = ObstacleConfig()
+
+# =============================================================================
 # MODE-SPECIFIC SETTINGS
 # =============================================================================
 # Mode 2: Attendance

@@ -151,5 +151,157 @@ class TestOptionalVisionAndCloud(unittest.TestCase):
         self.assertEqual(en_res["reply_language"], "en")
 
 
+class TestObstacleAvoidance(unittest.TestCase):
+    def setUp(self) -> None:
+        self._orig_cfg = (
+            config.OBSTACLE.enabled,
+            config.OBSTACLE.check_interval_sec,
+            config.OBSTACLE.backup_sec,
+            config.OBSTACLE.detour_turn_sec,
+            config.OBSTACLE.detour_sidestep_sec,
+            config.OBSTACLE.recenter_after_pass,
+            config.OBSTACLE.max_detour_attempts,
+            config.MOTION.servo_smooth_delay_sec,
+            config.MOTION.servo_settle_sec,
+        )
+        config.OBSTACLE.enabled = True
+        config.OBSTACLE.check_interval_sec = 0.02
+        config.OBSTACLE.backup_sec = 0.05
+        config.OBSTACLE.detour_turn_sec = 0.04
+        config.OBSTACLE.detour_sidestep_sec = 0.06
+        config.OBSTACLE.recenter_after_pass = True
+        config.OBSTACLE.max_detour_attempts = 2
+        config.MOTION.servo_smooth_delay_sec = 0.0
+        config.MOTION.servo_settle_sec = 0.01
+
+    def tearDown(self) -> None:
+        (
+            config.OBSTACLE.enabled,
+            config.OBSTACLE.check_interval_sec,
+            config.OBSTACLE.backup_sec,
+            config.OBSTACLE.detour_turn_sec,
+            config.OBSTACLE.detour_sidestep_sec,
+            config.OBSTACLE.recenter_after_pass,
+            config.OBSTACLE.max_detour_attempts,
+            config.MOTION.servo_smooth_delay_sec,
+            config.MOTION.servo_settle_sec,
+        ) = self._orig_cfg
+
+    @staticmethod
+    def _make_clear_frame():
+        import numpy as np
+
+        frame = np.zeros((360, 640, 3), dtype=np.uint8)
+        frame[:] = (40, 42, 48)
+        return frame
+
+    @staticmethod
+    def _make_blocked_frame():
+        import cv2
+        import numpy as np
+
+        frame = np.zeros((360, 640, 3), dtype=np.uint8)
+        frame[:] = (40, 42, 48)
+        # Draw a large high-contrast obstacle block in the center lower-to-mid ROI
+        cv2.rectangle(frame, (235, 175), (405, 330), (245, 245, 245), -1)
+        for y in range(185, 325, 12):
+            cv2.line(frame, (245, y), (395, y), (20, 20, 20), 2)
+        return frame
+
+    def test_detector_clear_vs_blocked_frame(self) -> None:
+        from core.camera import CameraManager
+        from core.obstacle_avoidance import VisionObstacleDetector
+
+        detector = VisionObstacleDetector()
+        cam = CameraManager(simulation_mode=True)
+        synth_frame = cam._generate_synthetic_frame()
+        synth_res = detector.analyze_frame(synth_frame)
+        self.assertFalse(synth_res.blocked)
+
+        clear_res = detector.analyze_frame(self._make_clear_frame())
+        self.assertFalse(clear_res.blocked)
+        self.assertEqual(clear_res.center_clearance, 1.0)
+
+        blocked_res = detector.analyze_frame(self._make_blocked_frame())
+        self.assertTrue(blocked_res.blocked)
+        self.assertLess(blocked_res.center_clearance, blocked_res.left_clearance)
+        self.assertLess(blocked_res.center_clearance, blocked_res.right_clearance)
+
+    def test_avoider_backs_up_scans_detours_and_reaches_target(self) -> None:
+        from unittest.mock import MagicMock
+        from core.cloud_sync import CloudSyncManager
+        from core.obstacle_avoidance import ObstacleAvoider
+
+        hal = HardwareHAL(simulation_mode=True)
+        motors = MotorController(hal)
+        audio = AudioManager()
+        cloud = CloudSyncManager()
+        cam = MagicMock()
+
+        clear_frame = self._make_clear_frame()
+        blocked_frame = self._make_blocked_frame()
+        # 1st forward check: blocked -> scan left (-50°): blocked -> scan right (+50°): clear -> remaining: clear
+        frames = iter([blocked_frame, blocked_frame, clear_frame])
+        cam.capture_frame.side_effect = lambda: next(frames, clear_frame)
+
+        drive_calls: list[str] = []
+        orig_drive = motors.drive_for_duration
+
+        def spy_drive(direction: str, *args, **kwargs):
+            drive_calls.append(direction)
+            return orig_drive(direction, *args, **kwargs)
+
+        motors.drive_for_duration = spy_drive  # type: ignore[method-assign]
+
+        pan_angles: list[float] = []
+        orig_pan = motors.pan_to
+
+        def spy_pan(angle: float, *args, **kwargs):
+            pan_angles.append(angle)
+            return orig_pan(angle, *args, **kwargs)
+
+        motors.pan_to = spy_pan  # type: ignore[method-assign]
+
+        avoider = ObstacleAvoider(motors, cam, audio, cloud)
+        try:
+            reached = avoider.navigate_to_target(target_duration_sec=0.12)
+            self.assertTrue(reached)
+            self.assertIn("backward", drive_calls)
+            self.assertIn(-config.OBSTACLE.scan_pan_angle_deg, pan_angles)
+            self.assertIn(config.OBSTACLE.scan_pan_angle_deg, pan_angles)
+            self.assertEqual(pan_angles[-1], 0.0)
+            # Detour picked right (since left scan was blocked, right scan was clear)
+            backup_idx = drive_calls.index("backward")
+            self.assertEqual(drive_calls[backup_idx + 1], "right")
+            self.assertEqual(motors.current_pan_angle, 0.0)
+        finally:
+            cloud.stop()
+            audio.close()
+            motors.close()
+
+    def test_avoider_stops_safely_when_completely_boxed_in(self) -> None:
+        from unittest.mock import MagicMock
+        from core.cloud_sync import CloudSyncManager
+        from core.obstacle_avoidance import ObstacleAvoider
+
+        hal = HardwareHAL(simulation_mode=True)
+        motors = MotorController(hal)
+        audio = AudioManager()
+        cloud = CloudSyncManager()
+        cam = MagicMock()
+        cam.capture_frame.return_value = self._make_blocked_frame()
+
+        avoider = ObstacleAvoider(motors, cam, audio, cloud)
+        try:
+            reached = avoider.navigate_to_target(target_duration_sec=0.2)
+            self.assertFalse(reached)
+            self.assertEqual(motors.left_motor.value, 0.0)
+            self.assertEqual(motors.right_motor.value, 0.0)
+        finally:
+            cloud.stop()
+            audio.close()
+            motors.close()
+
+
 if __name__ == "__main__":
     unittest.main()
