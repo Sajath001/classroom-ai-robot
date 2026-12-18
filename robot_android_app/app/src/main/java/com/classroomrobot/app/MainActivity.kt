@@ -15,11 +15,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.classroomrobot.app.model.RobotMode
-import com.classroomrobot.app.model.UserRole
+import com.classroomrobot.app.ui.components.GlossyBackground
 import com.classroomrobot.app.ui.screens.*
 import com.classroomrobot.app.ui.theme.ClassroomRobotTheme
 import com.classroomrobot.app.ui.theme.CrimsonAlert
+import com.classroomrobot.app.ui.theme.CyanAccent
+import com.classroomrobot.app.ui.theme.GlassSurfaceDark
 import com.classroomrobot.app.viewmodel.RobotViewModel
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,7 +62,7 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
     }
 
     if (!uiState.isLoggedIn) {
-        Surface(modifier = Modifier.fillMaxSize()) {
+        GlossyBackground {
             LoginScreen(
                 initialConnection = uiState.connection,
                 loginError = uiState.loginError,
@@ -72,10 +78,16 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
 
     val visibleTabs = AppTab.entries
 
+    GlossyBackground {
     Scaffold(
+        containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = GlassSurfaceDark,
+                    scrolledContainerColor = GlassSurfaceDark
+                ),
                 title = {
                     Column {
                         Text("Classroom AI Robot", fontWeight = FontWeight.Bold)
@@ -102,28 +114,42 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { vm.triggerMode(RobotMode.EMERGENCY_STOP) },
-                containerColor = CrimsonAlert,
-                contentColor = androidx.compose.ui.graphics.Color.White,
+                containerColor = CrimsonAlert.copy(alpha = 0.92f),
+                contentColor = Color.White,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.border(
+                    1.dp,
+                    Color.White.copy(alpha = 0.45f),
+                    RoundedCornerShape(16.dp)
+                ),
                 icon = { Icon(Icons.Default.Warning, contentDescription = "Emergency Stop") },
                 text = { Text("E-STOP", fontWeight = FontWeight.Bold) }
             )
         },
         bottomBar = {
-            NavigationBar {
-                visibleTabs.forEach { tab ->
-                    val icon = when (tab) {
-                        AppTab.HOME -> Icons.Default.Home
-                        AppTab.DRIVE -> Icons.Default.PlayArrow
-                        AppTab.CLASSROOM -> Icons.Default.Star
-                        AppTab.LAB -> Icons.Default.Warning
-                        AppTab.SETTINGS -> Icons.Default.Settings
+            Column {
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                NavigationBar(containerColor = GlassSurfaceDark) {
+                    visibleTabs.forEach { tab ->
+                        val icon = when (tab) {
+                            AppTab.HOME -> Icons.Default.Home
+                            AppTab.DRIVE -> Icons.Default.PlayArrow
+                            AppTab.CLASSROOM -> Icons.Default.Star
+                            AppTab.LAB -> Icons.Default.Warning
+                            AppTab.SETTINGS -> Icons.Default.Settings
+                        }
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Icon(icon, contentDescription = tab.label) },
+                            label = { Text(tab.label, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = CyanAccent,
+                                selectedTextColor = CyanAccent,
+                                indicatorColor = CyanAccent.copy(alpha = 0.18f)
+                            )
+                        )
                     }
-                    NavigationBarItem(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        icon = { Icon(icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, maxLines = 1) }
-                    )
                 }
             }
         }
@@ -196,5 +222,6 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                 )
             }
         }
+    }
     }
 }

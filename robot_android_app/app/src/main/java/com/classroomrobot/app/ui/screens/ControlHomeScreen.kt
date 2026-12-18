@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.classroomrobot.app.model.*
+import com.classroomrobot.app.ui.components.GlossyButton
+import com.classroomrobot.app.ui.components.GlossyCard
 import com.classroomrobot.app.ui.components.SectionHeader
 import com.classroomrobot.app.ui.components.StatusPill
 import com.classroomrobot.app.ui.theme.*
@@ -55,7 +57,7 @@ fun ControlHomeScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Live Current Robot Work & Availability Card
+        // 1. Live Current Robot Work & Availability Glossy Card
         item {
             val availabilityLabel = when {
                 status.motors.estopActive -> "E-STOP LOCKED"
@@ -70,85 +72,80 @@ fun ControlHomeScreen(
                 else -> EmeraldOk
             }
 
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        StatusPill(
-                            label = if (status.online) "ONLINE" else "OFFLINE",
-                            color = if (status.online) EmeraldOk else CrimsonAlert,
-                            showDot = true
-                        )
-                        StatusPill(
-                            label = availabilityLabel,
-                            color = availabilityColor,
-                            showDot = true
-                        )
-                        StatusPill(
-                            label = when {
-                                uiState.connection.demoMode -> "DEMO"
-                                status.simulationMode -> "PC SIM"
-                                else -> "PI 5"
-                            },
-                            color = CyanAccent
-                        )
-                    }
-
-                    Text(
-                        text = "Current Robot Work",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+            GlossyCard(accentColor = availabilityColor, contentPadding = 16.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusPill(
+                        label = if (status.online) "ONLINE" else "OFFLINE",
+                        color = if (status.online) EmeraldOk else CrimsonAlert,
+                        showDot = true
                     )
+                    StatusPill(
+                        label = availabilityLabel,
+                        color = availabilityColor,
+                        showDot = true
+                    )
+                    StatusPill(
+                        label = when {
+                            uiState.connection.demoMode -> "DEMO"
+                            status.simulationMode -> "PC SIM"
+                            else -> "PI 5"
+                        },
+                        color = CyanAccent
+                    )
+                }
 
-                    if (activeBooking != null) {
-                        Surface(
-                            color = AmberWarn.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "${activeBooking.className} • ${activeBooking.subject}",
-                                    fontWeight = FontWeight.Bold,
-                                    color = AmberWarn
-                                )
-                                Text(
-                                    text = "Staff: ${activeBooking.staffName} (${activeBooking.department}) • ${activeBooking.timeSlot}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = "Running: ${status.state} • No active class lock",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                Text(
+                    text = "Current Robot Work",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                if (activeBooking != null) {
+                    Surface(
+                        color = AmberWarn.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        MetricTile("Mode", status.state)
-                        MetricTile("Head", status.motors.headState)
-                        MetricTile("Pan", "${status.motors.panAngleDeg.toInt()}°")
-                        MetricTile("Avoidance", if (status.obstacleAvoidance) "ON" else "OFF")
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "${activeBooking.className} • ${activeBooking.subject}",
+                                fontWeight = FontWeight.Bold,
+                                color = AmberWarn
+                            )
+                            Text(
+                                text = "Staff: ${activeBooking.staffName} (${activeBooking.department}) • ${activeBooking.timeSlot}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
+                } else {
+                    Text(
+                        text = "Running: ${status.state} • No active class lock",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
-                    if (ack.mode.isNotBlank()) {
-                        Text(
-                            text = "Last ACK: ${ack.mode} (${ack.status})",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    MetricTile("Mode", status.state)
+                    MetricTile("Head", status.motors.headState)
+                    MetricTile("Pan", "${status.motors.panAngleDeg.toInt()}°")
+                    MetricTile("Avoidance", if (status.obstacleAvoidance) "ON" else "OFF")
+                }
+
+                if (ack.mode.isNotBlank()) {
+                    Text(
+                        text = "Last ACK: ${ack.mode} (${ack.status})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -159,66 +156,59 @@ fun ControlHomeScreen(
                 title = "Book Robot for Class",
                 subtitle = "Reserve the robot so other staff see it marked as BOOKED"
             )
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlossyCard(accentColor = ElectricBlue) {
+                OutlinedTextField(
+                    value = classNameInput,
+                    onValueChange = { classNameInput = it },
+                    label = { Text("Class / Room (e.g. II-ECE Room 102)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = classNameInput,
-                        onValueChange = { classNameInput = it },
-                        label = { Text("Class / Room (e.g. II-ECE Room 102)") },
+                        value = subjectInput,
+                        onValueChange = { subjectInput = it },
+                        label = { Text("Subject / Topic") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.weight(1.3f)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = subjectInput,
-                            onValueChange = { subjectInput = it },
-                            label = { Text("Subject / Topic") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.3f)
-                        )
-                        OutlinedTextField(
-                            value = timeSlotInput,
-                            onValueChange = { timeSlotInput = it },
-                            label = { Text("Time Slot") },
-                            singleLine = true,
+                    OutlinedTextField(
+                        value = timeSlotInput,
+                        onValueChange = { timeSlotInput = it },
+                        label = { Text("Time Slot") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text("Class Purpose / Mode", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(
+                        RobotMode.TUTOR to "Tutor",
+                        RobotMode.ATTENDANCE to "Attend",
+                        RobotMode.CIRCUIT_DEBUG to "Circuit",
+                        RobotMode.EXAM_PROCTOR to "Exam"
+                    ).forEach { (m, shortLabel) ->
+                        FilterChip(
+                            selected = bookingMode == m,
+                            onClick = { bookingMode = m },
+                            label = { Text(shortLabel, maxLines = 1) },
                             modifier = Modifier.weight(1f)
                         )
                     }
-
-                    Text("Class Purpose / Mode", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf(
-                            RobotMode.TUTOR to "Tutor",
-                            RobotMode.ATTENDANCE to "Attend",
-                            RobotMode.CIRCUIT_DEBUG to "Circuit",
-                            RobotMode.EXAM_PROCTOR to "Exam"
-                        ).forEach { (m, shortLabel) ->
-                            FilterChip(
-                                selected = bookingMode == m,
-                                onClick = { bookingMode = m },
-                                label = { Text(shortLabel, maxLines = 1) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-
-                    Button(
-                        onClick = {
-                            onBookClass(classNameInput, subjectInput, timeSlotInput, bookingMode)
-                            classNameInput = ""
-                            subjectInput = ""
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = Color(0xFF00242C))
-                    ) {
-                        Icon(Icons.Default.Check, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Mark Robot as Booked", fontWeight = FontWeight.Bold)
-                    }
                 }
+
+                GlossyButton(
+                    text = "Mark Robot as Booked",
+                    icon = Icons.Default.Check,
+                    gradientColors = listOf(CyanAccent, ElectricBlue),
+                    onClick = {
+                        onBookClass(classNameInput, subjectInput, timeSlotInput, bookingMode)
+                        classNameInput = ""
+                        subjectInput = ""
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
@@ -239,39 +229,37 @@ fun ControlHomeScreen(
                     "COMPLETED" -> EmeraldOk
                     else -> CrimsonAlert
                 }
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("${bk.className} • ${bk.timeSlot}", fontWeight = FontWeight.Bold)
-                            StatusPill(bk.status, pillColor)
-                        }
-                        Text("${bk.subject} (${bk.mode})", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "Booked by: ${bk.staffName} (${bk.department})",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                GlossyCard(accentColor = pillColor) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("${bk.className} • ${bk.timeSlot}", fontWeight = FontWeight.Bold)
+                        StatusPill(bk.status, pillColor)
+                    }
+                    Text("${bk.subject} (${bk.mode})", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Booked by: ${bk.staffName} (${bk.department})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
-                        if (canManage && (bk.status == "BOOKED" || bk.status == "IN_PROGRESS")) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (bk.status == "BOOKED") {
-                                    Button(onClick = { onStartBooking(bk) }) {
-                                        Text("Start Class")
-                                    }
+                    if (canManage && (bk.status == "BOOKED" || bk.status == "IN_PROGRESS")) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (bk.status == "BOOKED") {
+                                Button(onClick = { onStartBooking(bk) }) {
+                                    Text("Start Class")
                                 }
-                                OutlinedButton(onClick = { onCompleteBooking(bk) }) {
-                                    Text("Release")
-                                }
-                                TextButton(onClick = { onCancelBooking(bk) }) {
-                                    Text(if (uiState.userRole == UserRole.HOD && bk.staffId != currentUser?.userId) "HOD Override" else "Cancel", color = CrimsonAlert)
-                                }
+                            }
+                            OutlinedButton(onClick = { onCompleteBooking(bk) }) {
+                                Text("Release")
+                            }
+                            TextButton(onClick = { onCancelBooking(bk) }) {
+                                Text(
+                                    if (uiState.userRole == UserRole.HOD && bk.staffId != currentUser?.userId) "HOD Override" else "Cancel",
+                                    color = CrimsonAlert
+                                )
                             }
                         }
                     }
@@ -350,16 +338,9 @@ private fun ModeLaunchCard(
     onStart: () -> Unit,
     onStop: () -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isRunning) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant
-        )
-    ) {
+    GlossyCard(accentColor = if (isRunning) accent else null) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(

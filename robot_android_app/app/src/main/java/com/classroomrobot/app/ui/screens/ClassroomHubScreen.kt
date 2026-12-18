@@ -17,12 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.classroomrobot.app.ui.components.GlossyButton
+import com.classroomrobot.app.ui.components.GlossyCard
 import com.classroomrobot.app.ui.components.SectionHeader
 import com.classroomrobot.app.ui.components.StatusPill
-import com.classroomrobot.app.ui.theme.AmberWarn
-import com.classroomrobot.app.ui.theme.CyanAccent
-import com.classroomrobot.app.ui.theme.EmeraldOk
-import com.classroomrobot.app.ui.theme.CrimsonAlert
+import com.classroomrobot.app.ui.theme.*
 import com.classroomrobot.app.viewmodel.RobotUiState
 
 @Composable
@@ -37,7 +36,10 @@ fun ClassroomHubScreen(
     val tabs = listOf("Attendance", "Syllabus", "Tamil/EN Q&A")
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = selectedSubTab.coerceAtMost(tabs.lastIndex)) {
+        TabRow(
+            selectedTabIndex = selectedSubTab.coerceAtMost(tabs.lastIndex),
+            containerColor = GlassSurfaceDark
+        ) {
             tabs.forEachIndexed { idx, title ->
                 Tab(
                     selected = selectedSubTab == idx,
@@ -88,14 +90,9 @@ private fun AttendanceSubScreen(
         }
 
         item {
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
+            GlossyCard(accentColor = CyanAccent, contentPadding = 16.dp) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -122,14 +119,9 @@ private fun AttendanceSubScreen(
 
         items(report.present + report.absent) { rec ->
             val isPresent = rec.status.equals("PRESENT", ignoreCase = true)
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
+            GlossyCard(accentColor = if (isPresent) EmeraldOk else CrimsonAlert, cornerRadius = 14.dp, contentPadding = 12.dp) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -205,14 +197,12 @@ private fun SyllabusSubScreen(onUploadSyllabus: (String, String) -> Unit) {
                     Spacer(Modifier.width(6.dp))
                     Text("Pick File")
                 }
-                Button(
+                GlossyButton(
+                    text = "Send to Robot",
+                    icon = Icons.Default.Check,
                     onClick = { onUploadSyllabus(title, content) },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Check, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Send to Robot")
-                }
+                )
             }
         }
         item { Spacer(modifier = Modifier.height(72.dp)) }
@@ -256,19 +246,14 @@ private fun QaHistorySubScreen(
         }
 
         items(uiState.snapshot.qaHistory) { qa ->
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        StatusPill(if (qa.replyLang == "ta") "தமிழ்" else "EN", CyanAccent)
-                        if (qa.researched) StatusPill("Researched", EmeraldOk)
-                        if (qa.topic.isNotBlank()) StatusPill(qa.topic.take(22), AmberWarn)
-                    }
-                    Text("Q: ${qa.question}", fontWeight = FontWeight.Bold)
-                    Text("A: ${qa.answer}", style = MaterialTheme.typography.bodyMedium)
+            GlossyCard(accentColor = if (qa.replyLang == "ta") VioletGlow else CyanAccent) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(if (qa.replyLang == "ta") "தமிழ்" else "EN", CyanAccent)
+                    if (qa.researched) StatusPill("Researched", EmeraldOk)
+                    if (qa.topic.isNotBlank()) StatusPill(qa.topic.take(22), AmberWarn)
                 }
+                Text("Q: ${qa.question}", fontWeight = FontWeight.Bold)
+                Text("A: ${qa.answer}", style = MaterialTheme.typography.bodyMedium)
             }
         }
         item { Spacer(modifier = Modifier.height(72.dp)) }
