@@ -1,21 +1,20 @@
-# Autonomous 5-in-1 Classroom & Lab AI Robot (Raspberry Pi 5 + Android)
+# Autonomous 5-in-1 Classroom & Lab AI Robot (Raspberry Pi 5)
 
-Complete full-stack robotics project featuring Raspberry Pi 5 autonomous software and a Kotlin + Jetpack Compose Android controller app.
+Modular Python robotics project for an autonomous wheeled classroom & lab assistant robot running on **Raspberry Pi 5** (with PC `SIMULATION_MODE` testing) and synced via **Firebase Realtime Database**.
 
 ---
 
 ## Repository Structure
 
-| Folder | Description |
+| Path | Description |
 |---|---|
-| `classroom_robot/` | **Raspberry Pi 5 & PC Simulation Python Software** — 5 autonomous modes (Bilingual Tamil/English Tutor with Gemini 2.5 Flash + Search research, 180° Face-Recognition Attendance, Lab Assistant Delivery, Vision Circuit Debugger, Exam Hall Proctor), Pi 5 `gpiozero` + `lgpio` HAL, `picamera2`, `edge-tts`, and Firebase RTDB cloud sync. |
-| `robot_android_app/` | **Android Companion App (Kotlin + Jetpack Compose)** — Teacher/Student roles, Offline Demo Mode, live Firebase RTDB sync, hold-to-drive D-pad (with 3s safety watchdog), head-lift & 180° pan controls, Tamil/English language & voice selector, attendance CSV export, and exam/circuit snapshot viewer. |
+| `classroom_robot/` | **Raspberry Pi 5 & PC Simulation Python Software** — 5 autonomous modes (Bilingual Tamil/English Tutor with Gemini 2.5 Flash + Search research, 180° Face-Recognition Attendance, Lab Assistant Delivery, Vision Circuit Debugger, Exam Hall Proctor), Pi 5 `gpiozero` + `lgpio` HAL, `picamera2`, `edge-tts`, camera-based obstacle avoidance, and Firebase RTDB cloud sync. |
+| `firebase.json`, `.firebaserc`, `database.rules.json` | **Firebase Realtime Database Configuration & Rules** — RTDB rules for `/robot` telemetry, commands, bookings, and live camera frames (`classroom-ai-robot-saj01`). |
 
 ---
 
-## Quickstart
+## Quickstart (Raspberry Pi 5)
 
-### 1. Raspberry Pi 5 Robot (`classroom_robot/`)
 ```bash
 git clone https://github.com/Sajath001/classroom-ai-robot.git ~/classroom-ai-robot
 cd ~/classroom-ai-robot/classroom_robot
@@ -26,6 +25,3 @@ cp .env.example .env
 source .venv/bin/activate
 python3 main.py --self-test
 ```
-
-### 2. Android App (`robot_android_app/`)
-Open `robot_android_app/` in **Android Studio** and click **Run** (or build via Gradle `assembleDebug`). Choose **Launch in Demo Mode** to test immediately without Firebase.

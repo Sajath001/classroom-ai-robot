@@ -12,14 +12,6 @@ __pycache__/
 **/__pycache__/
 *.py[cod]
 
-# Android Build & Local SDK Config
-robot_android_app/.gradle/
-robot_android_app/build/
-robot_android_app/app/build/
-robot_android_app/local.properties
-robot_android_app/.idea/
-*.iml
-
 # Runtime Logs & Temporary Files
 .DS_Store
 Thumbs.db
