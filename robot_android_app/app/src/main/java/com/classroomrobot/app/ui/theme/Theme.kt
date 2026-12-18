@@ -1,42 +1,64 @@
 package com.classroomrobot.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val SlateBg = Color(0xFF0B1120)
-val SlateSurface = Color(0xFF131C31)
-val SlateCard = Color(0xFF1A2540)
-val CyanAccent = Color(0xFF22D3EE)
-val EmeraldOk = Color(0xFF10B981)
-val AmberWarn = Color(0xFFF59E0B)
-val CrimsonAlert = Color(0xFFEF4444)
-val TextPrimary = Color(0xFFF1F5F9)
-val TextMuted = Color(0xFF94A3B8)
+// White & Orange Light Mode Glossy Palette
+val OrangePrimary = Color(0xFFF97316)
+val OrangeDeep = Color(0xFFEA580C)
+val OrangeLight = Color(0xFFFB923C)
+val OrangeSoft = Color(0xFFFFEDD5)
 
-// Glossy / Glassmorphic Palette Tokens
-val DeepSpaceTop = Color(0xFF050A17)
-val DeepSpaceMid = Color(0xFF0C1830)
-val DeepSpaceBot = Color(0xFF081122)
-val GlassFillTop = Color(0x2EFFFFFF)
-val GlassFillBottom = Color(0x10FFFFFF)
-val GlassSurfaceDark = Color(0xB8101C34)
-val ElectricBlue = Color(0xFF3B82F6)
-val VioletGlow = Color(0xFF8B5CF6)
+val WarmWhiteTop = Color(0xFFFFFFFF)
+val WarmWhiteMid = Color(0xFFFFFBF7)
+val WarmWhiteBot = Color(0xFFFFF3E6)
+val GlassSurfaceLight = Color(0xEBFFFFFF)
+val GlassBorderLight = Color(0x33EA580C)
+val DividerLight = Color(0x1F0F172A)
 
-private val MissionControlColors = darkColorScheme(
-    primary = CyanAccent,
-    onPrimary = Color(0xFF00242C),
-    secondary = EmeraldOk,
-    onSecondary = Color(0xFF002116),
+val TextPrimary = Color(0xFF0F172A)
+val TextMuted = Color(0xFF475569)
+
+// Semantic status colors tuned for crisp contrast on light glass
+val EmeraldOk = Color(0xFF059669)
+val AmberWarn = Color(0xFFD97706)
+val CrimsonAlert = Color(0xFFDC2626)
+
+// Legacy symbol aliases mapped to White & Orange tokens
+val SlateBg = WarmWhiteTop
+val SlateSurface = WarmWhiteMid
+val SlateCard = Color(0xFFFFF7ED)
+val GlassFillTop = Color(0x99FFFFFF)
+val GlassFillBottom = Color(0x40FFFFFF)
+val GlassSurfaceDark = GlassSurfaceLight
+val DeepSpaceTop = WarmWhiteTop
+val DeepSpaceMid = WarmWhiteMid
+val DeepSpaceBot = WarmWhiteBot
+val CyanAccent = OrangePrimary
+val ElectricBlue = OrangeDeep
+val VioletGlow = OrangeLight
+
+private val LightOrangeColors = lightColorScheme(
+    primary = OrangePrimary,
+    onPrimary = Color.White,
+    primaryContainer = OrangeSoft,
+    onPrimaryContainer = Color(0xFF7C2D12),
+    secondary = OrangeDeep,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFFEDD5),
+    onSecondaryContainer = Color(0xFF9A3412),
     tertiary = AmberWarn,
-    background = DeepSpaceTop,
+    onTertiary = Color.White,
+    background = WarmWhiteTop,
     onBackground = TextPrimary,
-    surface = GlassSurfaceDark,
+    surface = Color.White,
     onSurface = TextPrimary,
-    surfaceVariant = SlateCard,
+    surfaceVariant = Color(0xFFFFF7ED),
     onSurfaceVariant = TextMuted,
+    outline = Color(0xFFCBD5E1),
+    outlineVariant = Color(0xFFFED7AA),
     error = CrimsonAlert,
     onError = Color.White
 )
@@ -44,7 +66,7 @@ private val MissionControlColors = darkColorScheme(
 @Composable
 fun ClassroomRobotTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = MissionControlColors,
+        colorScheme = LightOrangeColors,
         content = content
     )
 }

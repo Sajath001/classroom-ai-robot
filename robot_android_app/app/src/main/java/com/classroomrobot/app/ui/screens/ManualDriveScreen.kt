@@ -73,7 +73,7 @@ fun ManualDriveScreen(
             title = "Live Camera Vision",
             subtitle = "Real-time Pi Camera Module 3 view & L/C/R obstacle clearances"
         )
-        GlossyCard(accentColor = if (cam.blocked) CrimsonAlert else CyanAccent, contentPadding = 12.dp) {
+        GlossyCard(accentColor = if (cam.blocked) CrimsonAlert else OrangePrimary, contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -135,7 +135,7 @@ fun ManualDriveScreen(
             title = "Movement & Obstacle Controls",
             subtitle = "Hold D-pad to drive (3s watchdog) or tap quick turns"
         )
-        GlossyCard(accentColor = ElectricBlue, contentPadding = 16.dp) {
+        GlossyCard(accentColor = OrangePrimary, contentPadding = 16.dp) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -163,7 +163,7 @@ fun ManualDriveScreen(
                         onClick = onStopDrive,
                         modifier = Modifier
                             .size(80.dp)
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp)),
+                            .border(1.dp, OrangePrimary.copy(alpha = 0.30f), RoundedCornerShape(16.dp)),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -210,7 +210,7 @@ fun ManualDriveScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("PWM Drive Speed", fontWeight = FontWeight.SemiBold)
-                Text("${(uiState.driveSpeed * 100).roundToInt()}%", color = CyanAccent)
+                Text("${(uiState.driveSpeed * 100).roundToInt()}%", color = OrangeDeep, fontWeight = FontWeight.Bold)
             }
             Slider(
                 value = uiState.driveSpeed,
@@ -218,7 +218,7 @@ fun ManualDriveScreen(
                 valueRange = 0.2f..1.0f
             )
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+            HorizontalDivider(color = DividerLight)
 
             // Camera Obstacle Avoidance Switch
             Row(
@@ -244,8 +244,8 @@ fun ManualDriveScreen(
                 GlossyButton(
                     text = "Clear Emergency Stop & Resume",
                     icon = Icons.Default.Check,
-                    gradientColors = listOf(EmeraldOk, CyanAccent),
-                    contentColor = Color(0xFF002116),
+                    gradientColors = listOf(EmeraldOk, Color(0xFF047857)),
+                    contentColor = Color.White,
                     onClick = onClearEstop,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -257,7 +257,7 @@ fun ManualDriveScreen(
             title = "Head-Lift & 180° Pan Servo",
             subtitle = "Raise camera mast or sweep classroom view"
         )
-        GlossyCard(accentColor = VioletGlow, contentPadding = 16.dp) {
+        GlossyCard(accentColor = OrangeDeep, contentPadding = 16.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -285,14 +285,14 @@ fun ManualDriveScreen(
                 }
             }
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+            HorizontalDivider(color = DividerLight)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("Pan Servo Angle", fontWeight = FontWeight.SemiBold)
-                Text("${uiState.panAngle.roundToInt()}°", color = CyanAccent, fontWeight = FontWeight.Bold)
+                Text("${uiState.panAngle.roundToInt()}°", color = OrangeDeep, fontWeight = FontWeight.Bold)
             }
             Slider(
                 value = uiState.panAngle,
@@ -312,7 +312,7 @@ fun ManualDriveScreen(
             GlossyButton(
                 text = "Run Full 180° Pan Sweep",
                 icon = Icons.Default.Refresh,
-                gradientColors = listOf(VioletGlow, ElectricBlue),
+                gradientColors = listOf(OrangeLight, OrangeDeep),
                 contentColor = Color.White,
                 onClick = { onQuickAction("sweep") },
                 modifier = Modifier.fillMaxWidth()
@@ -390,11 +390,11 @@ private fun LiveCameraViewport(
             .fillMaxWidth()
             .height(190.dp)
             .clip(camShape)
-            .background(Color(0xFF0A0F1C))
+            .background(Color(0xFF0F172A))
             .border(
-                1.dp,
+                1.5.dp,
                 Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.35f), CyanAccent.copy(alpha = 0.20f))
+                    listOf(OrangePrimary.copy(alpha = 0.45f), OrangeDeep.copy(alpha = 0.25f))
                 ),
                 camShape
             )
@@ -402,7 +402,7 @@ private fun LiveCameraViewport(
         if (!enabled) {
             Text(
                 text = "Camera Stream Paused",
-                color = TextMuted,
+                color = Color(0xFF94A3B8),
                 modifier = Modifier.align(Alignment.Center)
             )
         } else if (decodedBitmap != null) {
@@ -447,9 +447,9 @@ private fun LiveCameraViewport(
 
                 val cx = w / 2f + (panDeg / 90f) * (w * 0.18f)
                 val cy = h * 0.42f
-                drawCircle(CyanAccent, radius = 18f, center = Offset(cx, cy), style = Stroke(width = 2f))
-                drawLine(CyanAccent, Offset(cx - 26f, cy), Offset(cx + 26f, cy), strokeWidth = 1.5f)
-                drawLine(CyanAccent, Offset(cx, cy - 26f), Offset(cx, cy + 26f), strokeWidth = 1.5f)
+                drawCircle(OrangeLight, radius = 18f, center = Offset(cx, cy), style = Stroke(width = 2f))
+                drawLine(OrangeLight, Offset(cx - 26f, cy), Offset(cx + 26f, cy), strokeWidth = 1.5f)
+                drawLine(OrangeLight, Offset(cx, cy - 26f), Offset(cx, cy + 26f), strokeWidth = 1.5f)
             }
 
             Column(
@@ -459,14 +459,14 @@ private fun LiveCameraViewport(
             ) {
                 Text(
                     text = "PI CAM 3 • LIVE VISION (FRAME #$tick)",
-                    color = CyanAccent,
+                    color = OrangeLight,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "PAN ${panDeg.roundToInt()}° | 1280x720",
-                    color = TextMuted,
+                    color = Color(0xFFE2E8F0),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp
                 )
@@ -487,7 +487,7 @@ private fun ClearanceBar(label: String, value: Float, modifier: Modifier = Modif
         LinearProgressIndicator(
             progress = { clamped },
             color = barColor,
-            trackColor = Color(0xFF243047),
+            trackColor = Color(0xFFE2E8F0),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)
@@ -506,17 +506,17 @@ private fun HoldDriveButton(
 ) {
     val shape = RoundedCornerShape(16.dp)
     val fillBrush = if (active) {
-        Brush.verticalGradient(listOf(CyanAccent, ElectricBlue))
+        Brush.verticalGradient(listOf(OrangeLight, OrangeDeep))
     } else {
-        Brush.verticalGradient(listOf(Color(0xD01C2D4D), Color(0xB80E172B)))
+        Brush.verticalGradient(listOf(Color.White, Color(0xFFFFF7ED)))
     }
     val sheenBrush = Brush.verticalGradient(
-        listOf(Color.White.copy(alpha = if (active) 0.34f else 0.16f), Color.Transparent)
+        listOf(Color.White.copy(alpha = if (active) 0.34f else 0.70f), Color.Transparent)
     )
     val borderBrush = Brush.verticalGradient(
         listOf(
-            if (active) Color.White.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.32f),
-            if (active) CyanAccent else Color.White.copy(alpha = 0.08f)
+            if (active) Color.White.copy(alpha = 0.80f) else OrangePrimary.copy(alpha = 0.35f),
+            if (active) OrangeDeep else OrangePrimary.copy(alpha = 0.16f)
         )
     )
 
@@ -538,7 +538,7 @@ private fun HoldDriveButton(
                 )
             }
     ) {
-        val tint = if (active) Color(0xFF001D29) else MaterialTheme.colorScheme.onSurface
+        val tint = if (active) Color.White else TextPrimary
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center

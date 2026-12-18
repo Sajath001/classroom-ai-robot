@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -39,7 +40,7 @@ fun GlossyBackground(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(DeepSpaceTop, DeepSpaceMid, DeepSpaceBot)
+                    colors = listOf(WarmWhiteTop, WarmWhiteMid, WarmWhiteBot)
                 )
             )
     ) {
@@ -48,7 +49,7 @@ fun GlossyBackground(
             val h = size.height
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(CyanAccent.copy(alpha = 0.22f), Color.Transparent),
+                    colors = listOf(OrangePrimary.copy(alpha = 0.16f), Color.Transparent),
                     center = Offset(w * 0.14f, h * 0.12f),
                     radius = w * 0.72f
                 ),
@@ -57,7 +58,7 @@ fun GlossyBackground(
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(VioletGlow.copy(alpha = 0.20f), Color.Transparent),
+                    colors = listOf(OrangeLight.copy(alpha = 0.14f), Color.Transparent),
                     center = Offset(w * 0.88f, h * 0.48f),
                     radius = w * 0.68f
                 ),
@@ -66,7 +67,7 @@ fun GlossyBackground(
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(EmeraldOk.copy(alpha = 0.16f), Color.Transparent),
+                    colors = listOf(AmberWarn.copy(alpha = 0.10f), Color.Transparent),
                     center = Offset(w * 0.22f, h * 0.88f),
                     radius = w * 0.65f
                 ),
@@ -87,40 +88,47 @@ fun GlossyCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val tintColor = accentColor ?: CyanAccent
+    val tintColor = accentColor ?: OrangePrimary
     val baseFill = if (accentColor != null) {
         Brush.verticalGradient(
             colors = listOf(
-                accentColor.copy(alpha = 0.16f),
-                GlassSurfaceDark
+                accentColor.copy(alpha = 0.08f),
+                Color.White.copy(alpha = 0.92f),
+                Color(0xF5FFFBF7)
             )
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xCC162442),
-                GlassSurfaceDark
+                Color.White.copy(alpha = 0.94f),
+                Color(0xF2FFFBF7)
             )
         )
     }
     val sheenBrush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.14f),
-            Color.White.copy(alpha = 0.03f),
+            Color.White.copy(alpha = 0.65f),
+            Color.White.copy(alpha = 0.12f),
             Color.Transparent
         )
     )
     val borderBrush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.34f),
-            tintColor.copy(alpha = 0.26f),
-            Color.White.copy(alpha = 0.06f)
+            Color.White,
+            tintColor.copy(alpha = 0.35f),
+            tintColor.copy(alpha = 0.15f)
         )
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .shadow(
+                elevation = 4.dp,
+                shape = shape,
+                ambientColor = OrangePrimary.copy(alpha = 0.12f),
+                spotColor = OrangeDeep.copy(alpha = 0.16f)
+            )
             .clip(shape)
             .background(baseFill)
             .background(sheenBrush)
@@ -142,24 +150,24 @@ fun GlossyButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    gradientColors: List<Color> = listOf(CyanAccent, ElectricBlue),
-    contentColor: Color = Color(0xFF001D29),
+    gradientColors: List<Color> = listOf(OrangeLight, OrangeDeep),
+    contentColor: Color = Color.White,
     icon: ImageVector? = null
 ) {
     val shape = RoundedCornerShape(14.dp)
     val gradBrush = Brush.horizontalGradient(
-        colors = if (enabled) gradientColors else listOf(Color(0xFF334155), Color(0xFF1E293B))
+        colors = if (enabled) gradientColors else listOf(Color(0xFFE2E8F0), Color(0xFFCBD5E1))
     )
     val highlightBrush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.28f),
+            Color.White.copy(alpha = 0.32f),
             Color.Transparent
         )
     )
     val borderBrush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = if (enabled) 0.55f else 0.15f),
-            Color.White.copy(alpha = 0.10f)
+            Color.White.copy(alpha = if (enabled) 0.65f else 0.25f),
+            OrangeDeep.copy(alpha = if (enabled) 0.25f else 0.10f)
         )
     )
 
@@ -167,8 +175,14 @@ fun GlossyButton(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(48.dp)
+            .shadow(
+                elevation = if (enabled) 3.dp else 0.dp,
+                shape = shape,
+                ambientColor = OrangePrimary.copy(alpha = 0.18f),
+                spotColor = OrangeDeep.copy(alpha = 0.22f)
+            )
             .clip(shape)
-            .alpha(if (enabled) 1f else 0.55f)
+            .alpha(if (enabled) 1f else 0.72f)
             .background(gradBrush)
             .background(highlightBrush)
             .border(1.dp, borderBrush, shape)
@@ -209,12 +223,12 @@ fun StatusPill(label: String, color: Color, showDot: Boolean = false) {
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        color.copy(alpha = 0.26f),
-                        color.copy(alpha = 0.10f)
+                        color.copy(alpha = 0.14f),
+                        color.copy(alpha = 0.06f)
                     )
                 )
             )
-            .border(1.dp, color.copy(alpha = 0.45f), shape)
+            .border(1.dp, color.copy(alpha = 0.35f), shape)
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         if (showDot) {
@@ -223,7 +237,7 @@ fun StatusPill(label: String, color: Color, showDot: Boolean = false) {
                 modifier = Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(color.copy(alpha = 0.30f))
+                    .background(color.copy(alpha = 0.25f))
             ) {
                 Box(
                     modifier = Modifier
@@ -264,7 +278,7 @@ fun Base64SnapshotImage(base64: String, modifier: Modifier = Modifier) {
                 .fillMaxWidth()
                 .height(170.dp)
                 .clip(shape)
-                .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
+                .border(1.dp, OrangePrimary.copy(alpha = 0.30f), shape)
         )
     }
 }
@@ -275,7 +289,8 @@ fun SectionHeader(title: String, subtitle: String? = null) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary
         )
         if (!subtitle.isNullOrBlank()) {
             Text(

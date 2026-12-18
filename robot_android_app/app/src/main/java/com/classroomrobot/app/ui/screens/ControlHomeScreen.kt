@@ -45,10 +45,10 @@ fun ControlHomeScreen(
     var bookingMode by remember { mutableStateOf(RobotMode.TUTOR) }
 
     val launchableModes = listOf(
-        Triple(RobotMode.TUTOR, Icons.Default.Info, CyanAccent),
+        Triple(RobotMode.TUTOR, Icons.Default.Info, OrangePrimary),
         Triple(RobotMode.ATTENDANCE, Icons.Default.Face, EmeraldOk),
         Triple(RobotMode.LAB_ASSISTANT, Icons.Default.ShoppingCart, AmberWarn),
-        Triple(RobotMode.CIRCUIT_DEBUG, Icons.Default.Build, CyanAccent),
+        Triple(RobotMode.CIRCUIT_DEBUG, Icons.Default.Build, OrangeDeep),
         Triple(RobotMode.EXAM_PROCTOR, Icons.Default.Warning, CrimsonAlert)
     )
 
@@ -68,7 +68,7 @@ fun ControlHomeScreen(
             val availabilityColor = when (availabilityLabel) {
                 "E-STOP LOCKED" -> CrimsonAlert
                 "IN CLASS" -> AmberWarn
-                "BOOKED" -> CyanAccent
+                "BOOKED" -> OrangePrimary
                 else -> EmeraldOk
             }
 
@@ -94,7 +94,7 @@ fun ControlHomeScreen(
                             status.simulationMode -> "PC SIM"
                             else -> "PI 5"
                         },
-                        color = CyanAccent
+                        color = OrangeDeep
                     )
                 }
 
@@ -156,7 +156,7 @@ fun ControlHomeScreen(
                 title = "Book Robot for Class",
                 subtitle = "Reserve the robot so other staff see it marked as BOOKED"
             )
-            GlossyCard(accentColor = ElectricBlue) {
+            GlossyCard(accentColor = OrangePrimary) {
                 OutlinedTextField(
                     value = classNameInput,
                     onValueChange = { classNameInput = it },
@@ -201,7 +201,8 @@ fun ControlHomeScreen(
                 GlossyButton(
                     text = "Mark Robot as Booked",
                     icon = Icons.Default.Check,
-                    gradientColors = listOf(CyanAccent, ElectricBlue),
+                    gradientColors = listOf(OrangeLight, OrangeDeep),
+                    contentColor = Color.White,
                     onClick = {
                         onBookClass(classNameInput, subjectInput, timeSlotInput, bookingMode)
                         classNameInput = ""
@@ -225,7 +226,7 @@ fun ControlHomeScreen(
                 val canManage = uiState.userRole == UserRole.HOD || bk.staffId == currentUser?.userId
                 val pillColor = when (bk.status) {
                     "IN_PROGRESS" -> AmberWarn
-                    "BOOKED" -> CyanAccent
+                    "BOOKED" -> OrangePrimary
                     "COMPLETED" -> EmeraldOk
                     else -> CrimsonAlert
                 }

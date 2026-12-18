@@ -22,7 +22,8 @@ fun LabSecurityScreen(uiState: RobotUiState) {
     Column(modifier = Modifier.fillMaxSize()) {
         TabRow(
             selectedTabIndex = selectedSubTab,
-            containerColor = GlassSurfaceDark
+            containerColor = GlassSurfaceLight,
+            contentColor = OrangeDeep
         ) {
             tabs.forEachIndexed { idx, title ->
                 Tab(
@@ -56,7 +57,7 @@ private fun ExamAlertsList(uiState: RobotUiState) {
             GlossyCard(accentColor = CrimsonAlert) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatusPill("ALERT", CrimsonAlert, showDot = true)
-                    StatusPill("Pan ${alert.panAngleDeg}°", CyanAccent)
+                    StatusPill("Pan ${alert.panAngleDeg}°", OrangePrimary)
                 }
                 Base64SnapshotImage(alert.thumbnailB64)
                 Text(alert.cvReason, fontWeight = FontWeight.Bold)
@@ -86,7 +87,7 @@ private fun CircuitDebugList(uiState: RobotUiState) {
         items(itemsList) { entry ->
             GlossyCard(accentColor = if (entry.resolved) EmeraldOk else AmberWarn) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatusPill("Round ${entry.round}", CyanAccent)
+                    StatusPill("Round ${entry.round}", OrangePrimary)
                     StatusPill(
                         if (entry.resolved) "RESOLVED" else "NEEDS FIX",
                         if (entry.resolved) EmeraldOk else AmberWarn

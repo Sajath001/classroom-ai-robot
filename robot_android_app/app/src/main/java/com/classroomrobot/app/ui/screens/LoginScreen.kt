@@ -27,9 +27,11 @@ import com.classroomrobot.app.model.UserRole
 import com.classroomrobot.app.ui.components.GlossyButton
 import com.classroomrobot.app.ui.components.GlossyCard
 import com.classroomrobot.app.ui.theme.CrimsonAlert
-import com.classroomrobot.app.ui.theme.CyanAccent
-import com.classroomrobot.app.ui.theme.ElectricBlue
-import com.classroomrobot.app.ui.theme.EmeraldOk
+import com.classroomrobot.app.ui.theme.DividerLight
+import com.classroomrobot.app.ui.theme.OrangeDeep
+import com.classroomrobot.app.ui.theme.OrangeLight
+import com.classroomrobot.app.ui.theme.OrangePrimary
+import com.classroomrobot.app.ui.theme.TextPrimary
 
 @Composable
 fun LoginScreen(
@@ -69,15 +71,15 @@ fun LoginScreen(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            CyanAccent.copy(alpha = 0.28f),
-                            ElectricBlue.copy(alpha = 0.12f)
+                            OrangeLight.copy(alpha = 0.28f),
+                            OrangePrimary.copy(alpha = 0.12f)
                         )
                     )
                 )
                 .border(
                     1.5.dp,
                     Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.6f), CyanAccent.copy(alpha = 0.25f))
+                        listOf(Color.White, OrangePrimary.copy(alpha = 0.40f))
                     ),
                     CircleShape
                 )
@@ -85,7 +87,7 @@ fun LoginScreen(
             Icon(
                 imageVector = Icons.Default.Build,
                 contentDescription = null,
-                tint = CyanAccent,
+                tint = OrangeDeep,
                 modifier = Modifier.size(44.dp)
             )
         }
@@ -93,18 +95,20 @@ fun LoginScreen(
         Text(
             text = "Classroom AI Robot",
             style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary
         )
         Text(
             text = "Staff & HOD Authorized Control Portal",
             style = MaterialTheme.typography.bodyMedium,
-            color = CyanAccent
+            color = OrangeDeep,
+            fontWeight = FontWeight.SemiBold
         )
 
         Spacer(modifier = Modifier.height(20.dp))
 
         GlossyCard(
-            accentColor = CyanAccent,
+            accentColor = OrangePrimary,
             cornerRadius = 22.dp,
             contentPadding = 18.dp
         ) {
@@ -183,7 +187,7 @@ fun LoginScreen(
                 }
             }
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+            HorizontalDivider(color = DividerLight)
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -225,8 +229,8 @@ fun LoginScreen(
                     onSignIn(selectedRole, userId, password, useDemoMode, firebaseUrl, authToken)
                 },
                 enabled = (useDemoMode || firebaseUrl.isNotBlank()) && userId.isNotBlank() && password.isNotBlank(),
-                gradientColors = listOf(EmeraldOk, CyanAccent),
-                contentColor = Color(0xFF002116),
+                gradientColors = listOf(OrangeLight, OrangeDeep),
+                contentColor = Color.White,
                 icon = Icons.Default.Check,
                 modifier = Modifier.fillMaxWidth()
             )

@@ -2,6 +2,7 @@ package com.classroomrobot.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
@@ -19,8 +20,12 @@ import com.classroomrobot.app.ui.components.GlossyBackground
 import com.classroomrobot.app.ui.screens.*
 import com.classroomrobot.app.ui.theme.ClassroomRobotTheme
 import com.classroomrobot.app.ui.theme.CrimsonAlert
-import com.classroomrobot.app.ui.theme.CyanAccent
-import com.classroomrobot.app.ui.theme.GlassSurfaceDark
+import com.classroomrobot.app.ui.theme.GlassBorderLight
+import com.classroomrobot.app.ui.theme.GlassSurfaceLight
+import com.classroomrobot.app.ui.theme.OrangeDeep
+import com.classroomrobot.app.ui.theme.OrangeSoft
+import com.classroomrobot.app.ui.theme.TextMuted
+import com.classroomrobot.app.ui.theme.TextPrimary
 import com.classroomrobot.app.viewmodel.RobotViewModel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,7 +35,16 @@ import androidx.compose.ui.graphics.Color
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
         setContent {
             ClassroomRobotTheme {
                 ClassroomRobotApp()
@@ -83,43 +97,48 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = GlassSurfaceDark,
-                    scrolledContainerColor = GlassSurfaceDark
-                ),
-                title = {
-                    Column {
-                        Text("Classroom AI Robot", fontWeight = FontWeight.Bold)
-                        val userLine = uiState.currentUser?.let {
-                            "${it.name} • ${it.role.label} (${it.department})"
-                        } ?: uiState.userRole.label
-                        Text(
-                            userLine,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = GlassSurfaceLight,
+                        scrolledContainerColor = GlassSurfaceLight,
+                        titleContentColor = TextPrimary,
+                        actionIconContentColor = OrangeDeep
+                    ),
+                    title = {
+                        Column {
+                            Text("Classroom AI Robot", fontWeight = FontWeight.Bold)
+                            val userLine = uiState.currentUser?.let {
+                                "${it.name} • ${it.role.label} (${it.department})"
+                            } ?: uiState.userRole.label
+                            Text(
+                                userLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { vm.refreshNow() }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                        }
+                        IconButton(onClick = { vm.signOut() }) {
+                            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Switch Role")
+                        }
                     }
-                },
-                actions = {
-                    IconButton(onClick = { vm.refreshNow() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
-                    }
-                    IconButton(onClick = { vm.signOut() }) {
-                        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Switch Role")
-                    }
-                }
-            )
+                )
+                HorizontalDivider(color = GlassBorderLight)
+            }
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { vm.triggerMode(RobotMode.EMERGENCY_STOP) },
-                containerColor = CrimsonAlert.copy(alpha = 0.92f),
+                containerColor = CrimsonAlert,
                 contentColor = Color.White,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.border(
                     1.dp,
-                    Color.White.copy(alpha = 0.45f),
+                    Color.White.copy(alpha = 0.7f),
                     RoundedCornerShape(16.dp)
                 ),
                 icon = { Icon(Icons.Default.Warning, contentDescription = "Emergency Stop") },
@@ -128,8 +147,8 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
         },
         bottomBar = {
             Column {
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
-                NavigationBar(containerColor = GlassSurfaceDark) {
+                HorizontalDivider(color = GlassBorderLight)
+                NavigationBar(containerColor = GlassSurfaceLight) {
                     visibleTabs.forEach { tab ->
                         val icon = when (tab) {
                             AppTab.HOME -> Icons.Default.Home
@@ -144,9 +163,11 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             icon = { Icon(icon, contentDescription = tab.label) },
                             label = { Text(tab.label, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = CyanAccent,
-                                selectedTextColor = CyanAccent,
-                                indicatorColor = CyanAccent.copy(alpha = 0.18f)
+                                selectedIconColor = OrangeDeep,
+                                selectedTextColor = OrangeDeep,
+                                indicatorColor = OrangeSoft,
+                                unselectedIconColor = TextMuted,
+                                unselectedTextColor = TextMuted
                             )
                         )
                     }

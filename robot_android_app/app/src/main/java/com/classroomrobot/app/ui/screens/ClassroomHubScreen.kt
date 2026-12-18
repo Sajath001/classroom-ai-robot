@@ -38,7 +38,8 @@ fun ClassroomHubScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         TabRow(
             selectedTabIndex = selectedSubTab.coerceAtMost(tabs.lastIndex),
-            containerColor = GlassSurfaceDark
+            containerColor = GlassSurfaceLight,
+            contentColor = OrangeDeep
         ) {
             tabs.forEachIndexed { idx, title ->
                 Tab(
@@ -90,7 +91,7 @@ private fun AttendanceSubScreen(
         }
 
         item {
-            GlossyCard(accentColor = CyanAccent, contentPadding = 16.dp) {
+            GlossyCard(accentColor = OrangePrimary, contentPadding = 16.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -246,9 +247,9 @@ private fun QaHistorySubScreen(
         }
 
         items(uiState.snapshot.qaHistory) { qa ->
-            GlossyCard(accentColor = if (qa.replyLang == "ta") VioletGlow else CyanAccent) {
+            GlossyCard(accentColor = if (qa.replyLang == "ta") OrangeDeep else OrangePrimary) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusPill(if (qa.replyLang == "ta") "தமிழ்" else "EN", CyanAccent)
+                    StatusPill(if (qa.replyLang == "ta") "தமிழ்" else "EN", OrangePrimary)
                     if (qa.researched) StatusPill("Researched", EmeraldOk)
                     if (qa.topic.isNotBlank()) StatusPill(qa.topic.take(22), AmberWarn)
                 }

@@ -42,7 +42,7 @@ fun CalibrationLogsScreen(
         // Voice & Research Settings
         item {
             SectionHeader("Bilingual Voice & AI Research", "Applied live to Pi 5 /robot/config")
-            GlossyCard(accentColor = VioletGlow) {
+            GlossyCard(accentColor = OrangeDeep) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -100,7 +100,7 @@ fun CalibrationLogsScreen(
         // Motor & Timing Sliders
         item {
             SectionHeader("Motor & Head-Lift Calibration", "Tune physical Pi 5 hardware timings wirelessly")
-            GlossyCard(accentColor = CyanAccent) {
+            GlossyCard(accentColor = OrangePrimary) {
                 CalibrationSlider("Default Drive Speed", cfg.defaultDriveSpeed, 0.2f..1.0f, "%") {
                     cfg = cfg.copy(defaultDriveSpeed = it)
                 }
@@ -169,8 +169,8 @@ fun CalibrationLogsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlossyButton(
                         text = "Save Connection",
-                        gradientColors = listOf(EmeraldOk, CyanAccent),
-                        contentColor = Color(0xFF002116),
+                        gradientColors = listOf(OrangeLight, OrangeDeep),
+                        contentColor = Color.White,
                         onClick = { onUpdateConnection(demoMode, firebaseUrl, authToken) },
                         modifier = Modifier.weight(1f)
                     )
@@ -187,7 +187,7 @@ fun CalibrationLogsScreen(
             val color = when (log.level.uppercase()) {
                 "ERROR" -> CrimsonAlert
                 "WARNING" -> AmberWarn
-                else -> CyanAccent
+                else -> OrangePrimary
             }
             GlossyCard(accentColor = color, cornerRadius = 12.dp, contentPadding = 10.dp) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -212,7 +212,7 @@ private fun CalibrationSlider(
     val display = if (unit == "%") "${(value * 100).roundToInt()}%" else String.format("%.1f%s", value, unit)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(title, style = MaterialTheme.typography.bodyMedium)
-        Text(display, color = CyanAccent, fontWeight = FontWeight.Bold)
+        Text(display, color = OrangeDeep, fontWeight = FontWeight.Bold)
     }
     Slider(value = value, onValueChange = onChange, valueRange = range)
 }
