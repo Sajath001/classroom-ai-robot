@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "162487241729",
+    "firebase_url": "https://classroom-ai-robot-saj01-default-rtdb.firebaseio.com",
+    "project_id": "classroom-ai-robot-saj01",
+    "storage_bucket": "classroom-ai-robot-saj01.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:162487241729:android:123837f05a74e71bacc400",
+        "android_client_info": {
+          "package_name": "com.classroomrobot.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA5HHMcbXe4_bi7sF6K8geY3SnQMo_sHqw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

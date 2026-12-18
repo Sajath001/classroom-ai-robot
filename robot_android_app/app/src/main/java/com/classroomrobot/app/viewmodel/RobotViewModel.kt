@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.classroomrobot.app.data.ConnectionConfig
+import com.classroomrobot.app.data.DEFAULT_FIREBASE_URL
 import com.classroomrobot.app.data.RobotRepository
 import com.classroomrobot.app.data.RobotSnapshot
 import com.classroomrobot.app.model.*
@@ -51,8 +52,9 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     private var driveHeartbeatJob: Job? = null
 
     private fun loadInitialState(): RobotUiState {
-        val demo = prefs.getBoolean("demo_mode", true)
-        val url = prefs.getString("firebase_url", "") ?: ""
+        val demo = prefs.getBoolean("demo_mode", false)
+        val savedUrl = prefs.getString("firebase_url", "") ?: ""
+        val url = savedUrl.ifBlank { DEFAULT_FIREBASE_URL }
         val token = prefs.getString("auth_token", "") ?: ""
         return RobotUiState(
             connection = ConnectionConfig(demoMode = demo, firebaseUrl = url, authToken = token)

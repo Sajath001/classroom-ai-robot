@@ -13,9 +13,11 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
+const val DEFAULT_FIREBASE_URL = "https://classroom-ai-robot-saj01-default-rtdb.firebaseio.com"
+
 data class ConnectionConfig(
-    val demoMode: Boolean = true,
-    val firebaseUrl: String = "",
+    val demoMode: Boolean = false,
+    val firebaseUrl: String = DEFAULT_FIREBASE_URL,
     val authToken: String = ""
 )
 
