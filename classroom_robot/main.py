@@ -621,7 +621,7 @@ def main() -> None:
                 sys.exit(1)
             robot.transition_to(target)
             robot.wait_for_active_mode()
-        elif args.headless:
+        elif args.headless or not sys.stdin.isatty():
             logging.getLogger("robot.main").info("Running in headless cloud-controlled mode.")
             while not robot._shutdown_event.is_set():
                 time.sleep(1.0)
