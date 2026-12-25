@@ -79,6 +79,16 @@ CLASSROOM_LOCATIONS: tuple[str, ...] = (
 )
 ATTENDANCE_RETENTION_MONTHS: int = int(os.getenv("ATTENDANCE_RETENTION_MONTHS", "1"))
 ATTENDANCE_CLEANUP_CHECK_SEC: float = float(os.getenv("ATTENDANCE_CLEANUP_CHECK_SEC", "60.0"))
+LOW_ATTENDANCE_THRESHOLD_PCT: float = float(os.getenv("LOW_ATTENDANCE_THRESHOLD_PCT", "75.0"))
+
+# System Health, Battery Monitor (INA219) & Ultrasonic Sensor (HC-SR04)
+CPU_OVERHEAT_TEMP_C: float = float(os.getenv("CPU_OVERHEAT_TEMP_C", "75.0"))
+BATTERY_MONITOR_ENABLED: bool = _env_bool("BATTERY_MONITOR_ENABLED", True)
+BATTERY_LOW_PCT: float = float(os.getenv("BATTERY_LOW_PCT", "20.0"))
+BATTERY_MIN_VOLTAGE: float = float(os.getenv("BATTERY_MIN_VOLTAGE", "10.8"))
+BATTERY_MAX_VOLTAGE: float = float(os.getenv("BATTERY_MAX_VOLTAGE", "12.8"))
+ULTRASONIC_ENABLED: bool = _env_bool("ULTRASONIC_ENABLED", False)
+ULTRASONIC_STOP_CM: float = float(os.getenv("ULTRASONIC_STOP_CM", "35.0"))
 
 # =============================================================================
 # RASPBERRY PI 5 GPIO PIN MAPPINGS (BCM NUMBERING)
@@ -106,6 +116,10 @@ class PinConfig:
 
     # Chin / Tilt Servo Motor (SG90 / MG996R signal pin — Chin Up / Chin Down)
     CHIN_SERVO_PIN: int = 12
+
+    # Optional Front Ultrasonic Sensor (HC-SR04) for dark/blank-wall obstacle backup
+    ULTRASONIC_TRIG: int = 16
+    ULTRASONIC_ECHO: int = 20
 
 
 PINS = PinConfig()

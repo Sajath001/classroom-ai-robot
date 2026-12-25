@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import logging
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -28,6 +29,8 @@ from core.gemini_client import GeminiClient
 from core.hardware_hal import HardwareHAL
 from core.motors import MotorController
 from core.obstacle_avoidance import ObstacleAvoider
+from core.sensors import BatteryMonitor, UltrasonicSensor
+from core.system_health import get_system_health
 from modes import BaseMode, RobotContext
 from modes.mode1_tutor import TutorMode
 from modes.mode2_attendance import AttendanceMode
@@ -101,13 +104,17 @@ class ClassroomRobotController:
         self.audio = AudioManager()
         self.cloud = CloudSyncManager()
         self.gemini = GeminiClient()
+        self.battery = BatteryMonitor()
+        self.ultrasonic = UltrasonicSensor()
         self.navigator = ObstacleAvoider(
-            self.motors, self.camera, self.audio, self.cloud
+            self.motors, self.camera, self.audio, self.cloud, ultrasonic=self.ultrasonic
         )
         self.enroller = FaceEnrollmentManager(
             camera=self.camera, audio=self.audio, cloud=self.cloud
         )
         self._enroll_lock = threading.Lock()
+        self._last_overheat_alert_ts: float = 0.0
+        self._last_low_bat_alert_ts: float = 0.0
 
         self.ctx = RobotContext(
             motors=self.motors,
@@ -187,6 +194,13 @@ class ClassroomRobotController:
                 self.motors.emergency_stop()
                 self.state = RobotState.EMERGENCY_STOP
                 self.cloud.upload_log("WARNING", "MAIN", "Emergency stop activated.")
+                self.cloud.upload_notification(
+                    notif_type="EMERGENCY_STOP",
+                    title="Robot Emergency Stop",
+                    message="E-STOP triggered — all robot motors halted.",
+                    severity="CRITICAL",
+                    play_sound=True,
+                )
                 return
 
             if self.motors.is_estop_active:
@@ -323,6 +337,9 @@ class ClassroomRobotController:
             return
         if action == "enroll_face":
             self._on_enroll_request(ctrl)
+            return
+        if action in ("safe_shutdown", "reboot"):
+            self._handle_power_action(action)
             return
         if action == "obstacle_toggle":
             if "enabled" in ctrl:
@@ -462,16 +479,73 @@ class ClassroomRobotController:
 
         threading.Thread(target=_worker, name=f"Enroll-{student_id}", daemon=True).start()
 
+    def _handle_power_action(self, action: str) -> None:
+        """Admin-only safe shutdown or reboot to protect Pi 5 microSD card."""
+        is_reboot = action == "reboot"
+        label = "Rebooting" if is_reboot else "Shutting down safely"
+        self.logger.warning("Remote power command received: %s", action)
+        self.cloud.upload_log("WARNING", "POWER", f"{label} robot from Admin app...")
+        self.cloud.upload_notification(
+            notif_type="POWER_ACTION",
+            title=f"Robot {label}",
+            message=f"Admin requested {action}. Stopping motors safely.",
+            severity="WARNING",
+            play_sound=False,
+        )
+        self.audio.speak(f"{label} now.", blocking=True)
+
+        def _do_power() -> None:
+            time.sleep(0.5)
+            self.shutdown()
+            if not config.SIMULATION_MODE:
+                cmd = ["sudo", "reboot"] if is_reboot else ["sudo", "shutdown", "-h", "now"]
+                try:
+                    subprocess.Popen(cmd)
+                except Exception as exc:
+                    self.logger.error("OS power command %s failed: %s", cmd, exc)
+            else:
+                self.logger.info("SIMULATION_MODE: skipped OS %s command.", action)
+
+        threading.Thread(target=_do_power, name="SafePowerAction", daemon=True).start()
+
     # -------------------------------------------------------------------------
     # Telemetry & Shutdown
     # -------------------------------------------------------------------------
     def _telemetry_loop(self) -> None:
         while not self._shutdown_event.is_set():
+            sys_health = get_system_health()
+            bat_info = self.battery.read()
+            ultra_cm = self.ultrasonic.read_distance_cm()
+            now_mono = time.monotonic()
+
+            if sys_health.get("overheating") and (now_mono - self._last_overheat_alert_ts) > 120.0:
+                self._last_overheat_alert_ts = now_mono
+                self.cloud.upload_notification(
+                    notif_type="OVERHEATING",
+                    title="Pi 5 Overheating Warning",
+                    message=f"CPU temperature reached {sys_health['cpu_temp_c']}°C!",
+                    severity="CRITICAL",
+                    play_sound=True,
+                )
+
+            if bat_info.get("low_battery") and (now_mono - self._last_low_bat_alert_ts) > 180.0:
+                self._last_low_bat_alert_ts = now_mono
+                self.cloud.upload_notification(
+                    notif_type="LOW_BATTERY",
+                    title="Low Robot Battery",
+                    message=f"Battery at {bat_info['battery_pct']}% ({bat_info['voltage']}V). Please recharge.",
+                    severity="WARNING",
+                    play_sound=True,
+                )
+
             status = {
                 "state": self.state.value,
                 "current_location": self.current_location,
-                "uptime_sec": round(time.monotonic() - self._start_time, 1),
+                "uptime_sec": round(now_mono - self._start_time, 1),
                 "motors": self.motors.get_status(),
+                "system": sys_health,
+                "battery": bat_info,
+                "ultrasonic_cm": ultra_cm,
                 "gemini_mock": self.gemini.mock_mode,
                 "language_mode": config.AUDIO.language_mode,
                 "tamil_voice": config.AUDIO.tamil_voice,
@@ -507,6 +581,8 @@ class ClassroomRobotController:
         self.motors.stop_drive()
         self.cloud.stop()
         self.enroller.close()
+        self.battery.close()
+        self.ultrasonic.close()
         self.camera.close()
         self.audio.close()
         self.motors.close()

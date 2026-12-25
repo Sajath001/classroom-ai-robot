@@ -461,5 +461,107 @@ class TestGuided3StepFaceEnrollment(unittest.TestCase):
                 m2.STUDENTS_META_PATH = orig_m2_meta
 
 
+class TestClassFilteringHealthBatteryAndSummary(unittest.TestCase):
+    def test_class_wise_attendance_filtering(self) -> None:
+        import json
+        import tempfile
+        import cv2
+        import numpy as np
+        from modes import mode2_attendance as m2
+
+        orig_dir = config.STUDENT_FACES_DIR
+        orig_meta = m2.STUDENTS_META_PATH
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            config.STUDENT_FACES_DIR = tmp_path
+            m2.STUDENTS_META_PATH = tmp_path / "students.json"
+            try:
+                img = np.full((120, 120, 3), 100, dtype=np.uint8)
+                cv2.imwrite(str(tmp_path / "s1.jpg"), img)
+                cv2.imwrite(str(tmp_path / "s2.jpg"), img)
+                m2.STUDENTS_META_PATH.write_text(
+                    json.dumps(
+                        {
+                            "students": [
+                                {"id": "S1", "name": "Arjun", "class_year": "1st Year", "image_file": "s1.jpg"},
+                                {"id": "S2", "name": "Owshik", "class_year": "2nd Year", "image_file": "s2.jpg"},
+                            ]
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                backend = m2.FaceRecognizerBackend()
+                backend.load_enrolled_students(class_year="2nd Year")
+                self.assertEqual([s["student_id"] for s in backend.enrolled_roster], ["S2"])
+                backend.load_enrolled_students(class_year="1st Year")
+                self.assertEqual([s["student_id"] for s in backend.enrolled_roster], ["S1"])
+            finally:
+                config.STUDENT_FACES_DIR = orig_dir
+                m2.STUDENTS_META_PATH = orig_meta
+
+    def test_monthly_attendance_percentage_and_low_attendance_alerts(self) -> None:
+        from datetime import date
+        from core.cloud_sync import CloudSyncManager
+
+        cloud = CloudSyncManager()
+        cloud.enabled = True
+        mock_att = {
+            "2026-02-01": {
+                "location": "1st Year",
+                "present": [{"student_id": "S1", "name": "Arjun"}, {"student_id": "S2", "name": "Owshik"}],
+                "absent": [],
+            },
+            "2026-02-02": {
+                "location": "1st Year",
+                "present": [{"student_id": "S1", "name": "Arjun"}],
+                "absent": [{"student_id": "S2", "name": "Owshik"}],
+            },
+            "2026-02-03": {
+                "location": "1st Year",
+                "present": [{"student_id": "S1", "name": "Arjun"}],
+                "absent": [{"student_id": "S2", "name": "Owshik"}],
+            },
+            "2026-02-04": {
+                "location": "1st Year",
+                "present": [{"student_id": "S1", "name": "Arjun"}, {"student_id": "S2", "name": "Owshik"}],
+                "absent": [],
+            },
+        }
+        uploaded: list[tuple] = []
+        cloud.get_node = lambda path: mock_att if path == "robot/attendance" else None  # type: ignore[method-assign]
+        cloud._enqueue_upload = lambda op, path, payload, critical=False: uploaded.append((path, payload))  # type: ignore[method-assign]
+
+        summary = cloud.compute_and_upload_monthly_summary(reference_date=date(2026, 2, 4))
+        self.assertEqual(summary["students"]["S1"]["attendance_pct"], 100.0)
+        self.assertFalse(summary["students"]["S1"]["low_attendance"])
+        self.assertEqual(summary["students"]["S2"]["attendance_pct"], 50.0)
+        self.assertTrue(summary["students"]["S2"]["low_attendance"])
+        self.assertEqual(summary["low_attendance_count"], 1)
+        self.assertEqual(uploaded[-1][0], "robot/attendance_summary")
+
+    def test_system_health_battery_and_ultrasonic_sensors(self) -> None:
+        from core.sensors import BatteryMonitor, UltrasonicSensor
+        from core.system_health import get_system_health
+
+        health = get_system_health()
+        self.assertIn("cpu_temp_c", health)
+        self.assertIn("ram_pct", health)
+        self.assertIn("wifi_signal_pct", health)
+
+        bat = BatteryMonitor(simulation_mode=True)
+        bat._sim_voltage = 11.0
+        low_reading = bat.read()
+        self.assertTrue(low_reading["low_battery"])
+        self.assertLessEqual(low_reading["battery_pct"], 20.0)
+        bat.close()
+
+        ultra = UltrasonicSensor(simulation_mode=True)
+        ultra._sim_distance_cm = 20.0
+        self.assertTrue(ultra.is_obstacle_close(threshold_cm=35.0))
+        ultra._sim_distance_cm = 120.0
+        self.assertFalse(ultra.is_obstacle_close(threshold_cm=35.0))
+        ultra.close()
+
+
 if __name__ == "__main__":
     unittest.main()

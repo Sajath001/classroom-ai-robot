@@ -138,12 +138,14 @@ class ObstacleAvoider:
         audio: AudioManager,
         cloud: CloudSyncManager,
         detector: Optional[VisionObstacleDetector] = None,
+        ultrasonic: Any = None,
     ) -> None:
         self.motors = motors
         self.camera = camera
         self.audio = audio
         self.cloud = cloud
         self.detector = detector or VisionObstacleDetector()
+        self.ultrasonic = ultrasonic
 
     def _is_interrupted(self, stop_event: Optional[threading.Event]) -> bool:
         return self.motors.is_estop_active or (
@@ -242,6 +244,21 @@ class ObstacleAvoider:
                     return False
 
                 scan = self.detector.analyze_frame(self.camera.capture_frame())
+
+                if (
+                    not scan.blocked
+                    and self.ultrasonic is not None
+                    and self.ultrasonic.is_obstacle_close()
+                ):
+                    dist_cm = self.ultrasonic.read_distance_cm() or 0.0
+                    scan = ObstacleScanResult(
+                        blocked=True,
+                        reason=f"ultrasonic_obstacle_{dist_cm:.0f}cm",
+                        left_clearance=scan.left_clearance,
+                        center_clearance=0.1,
+                        right_clearance=scan.right_clearance,
+                        suggested_direction=scan.suggested_direction,
+                    )
 
                 if not scan.blocked:
                     if not driving_forward:

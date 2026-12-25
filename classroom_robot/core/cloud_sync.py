@@ -295,9 +295,84 @@ class CloudSyncManager:
             payload,
             critical=True,
         )
-        # Immediately enforce rolling 1-month retention window in Firebase
+        # Immediately enforce rolling 1-month retention window & refresh monthly % summary
         parsed_ref = parse_attendance_date_key(date_str) or date.today()
         self.prune_old_attendance(reference_date=parsed_ref)
+        self.compute_and_upload_monthly_summary(reference_date=parsed_ref)
+
+    def compute_and_upload_monthly_summary(
+        self, reference_date: Optional[date] = None
+    ) -> Dict[str, Any]:
+        """
+        Aggregate rolling 1-month attendance across `/robot/attendance` into
+        per-student percentages and `< 75%` low-attendance alerts at `/robot/attendance_summary`.
+        """
+        today = reference_date or date.today()
+        cutoff = subtract_months(today, config.ATTENDANCE_RETENTION_MONTHS)
+        data = self.get_node("robot/attendance") if self.enabled else None
+
+        stats: Dict[str, Dict[str, Any]] = {}
+        if isinstance(data, dict):
+            for date_key, day_obj in sorted(data.items()):
+                entry_date = parse_attendance_date_key(date_key)
+                if entry_date is None or entry_date < cutoff or not isinstance(day_obj, dict):
+                    continue
+                loc = str(day_obj.get("location", ""))
+                for status_key, field in (("present", "days_present"), ("absent", "days_absent")):
+                    records = day_obj.get(status_key)
+                    if not isinstance(records, list):
+                        continue
+                    for rec in records:
+                        if not isinstance(rec, dict):
+                            continue
+                        sid = str(rec.get("student_id", "")).strip()
+                        if not sid:
+                            continue
+                        st = stats.setdefault(
+                            sid,
+                            {
+                                "student_id": sid,
+                                "name": str(rec.get("name", sid)),
+                                "class_year": loc,
+                                "days_present": 0,
+                                "days_absent": 0,
+                            },
+                        )
+                        st[field] += 1
+                        if loc and not st["class_year"]:
+                            st["class_year"] = loc
+
+        low_alerts: List[Dict[str, Any]] = []
+        threshold = config.LOW_ATTENDANCE_THRESHOLD_PCT
+        for sid, st in stats.items():
+            total = st["days_present"] + st["days_absent"]
+            pct = round((st["days_present"] / total) * 100.0, 1) if total > 0 else 0.0
+            st["total_days"] = total
+            st["attendance_pct"] = pct
+            st["low_attendance"] = total > 0 and pct < threshold
+            if st["low_attendance"]:
+                low_alerts.append(
+                    {
+                        "student_id": sid,
+                        "name": st["name"],
+                        "class_year": st["class_year"],
+                        "attendance_pct": pct,
+                    }
+                )
+
+        summary = {
+            "window_start": cutoff.isoformat(),
+            "window_end": today.isoformat(),
+            "low_attendance_threshold_pct": threshold,
+            "total_students_tracked": len(stats),
+            "low_attendance_count": len(low_alerts),
+            "low_attendance_alerts": low_alerts,
+            "students": stats,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if self.enabled:
+            self._enqueue_upload("SET", "robot/attendance_summary", summary, critical=False)
+        return summary
 
     def prune_old_attendance(self, reference_date: Optional[date] = None) -> List[str]:
         """
@@ -332,12 +407,41 @@ class CloudSyncManager:
         self._last_retention_date = today
         return deleted
 
+    def upload_notification(
+        self,
+        notif_type: str,
+        title: str,
+        message: str,
+        severity: str = "WARNING",
+        play_sound: bool = True,
+        extra: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Push high-priority alert to `/robot/notifications` for instant app sound/popup."""
+        payload: Dict[str, Any] = {
+            "type": notif_type,
+            "severity": severity.upper(),
+            "title": title,
+            "message": message,
+            "play_sound": bool(play_sound),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        if extra:
+            payload.update(extra)
+        self._enqueue_upload("PUSH", "robot/notifications", payload, critical=True)
+
     def upload_alert(self, alert_data: Dict[str, Any]) -> None:
         payload = {
             **alert_data,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         self._enqueue_upload("PUSH", "robot/alerts", payload, critical=True)
+        self.upload_notification(
+            notif_type=str(alert_data.get("type", "EXAM_MALPRACTICE_SUSPECTED")),
+            title="Exam Malpractice Alert",
+            message=str(alert_data.get("cv_reason", "Suspicious exam behavior detected.")),
+            severity="CRITICAL",
+            play_sound=True,
+        )
 
     def upload_delivery(self, delivery_data: Dict[str, Any]) -> None:
         payload = {

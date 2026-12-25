@@ -18,7 +18,7 @@ import json
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -87,7 +87,7 @@ class FaceRecognizerBackend:
 
         self.backend = "opencv-fallback"
 
-    def load_enrolled_students(self) -> None:
+    def load_enrolled_students(self, class_year: Optional[str] = None) -> None:
         self.enrolled_roster.clear()
         self.known_names.clear()
         self.known_ids.clear()
@@ -101,7 +101,19 @@ class FaceRecognizerBackend:
         except Exception:
             return
 
-        for entry in data.get("students", []):
+        all_students = data.get("students", [])
+        target_class = (class_year or "").strip().lower()
+        if target_class:
+            filtered = [
+                s for s in all_students
+                if str(s.get("class_year", "")).strip().lower() == target_class
+            ]
+            # Use class-filtered roster if matching students exist; otherwise fall back to all
+            entries = filtered if filtered else all_students
+        else:
+            entries = all_students
+
+        for entry in entries:
             student_id = str(entry.get("id", "unknown"))
             name = str(entry.get("name", student_id))
             self.enrolled_roster.append({"student_id": student_id, "name": name})
@@ -261,9 +273,11 @@ class AttendanceMode(BaseMode):
 
     def run(self) -> None:
         self.reset()
-        self.recognizer.load_enrolled_students()
+        current_loc = self.ctx.cloud._last_location_val or config.ROBOT_DEFAULT_LOCATION
+        self.recognizer.load_enrolled_students(class_year=current_loc)
         self.logger.info(
-            "Starting Mode 2: Attendance Scan (backend=%s, enrolled=%d).",
+            "Starting Mode 2: Attendance Scan (class=%s, backend=%s, enrolled=%d).",
+            current_loc,
             self.recognizer.backend,
             len(self.recognizer.enrolled_roster),
         )
