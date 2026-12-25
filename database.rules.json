@@ -2,9 +2,191 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "users": {
+      ".read": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'admin')",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        ".validate": "newData.hasChildren(['role', 'name', 'active']) && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'staff' || newData.child('role').val() === 'robot') && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 80 && newData.child('active').isBoolean() && (!newData.child('department').exists() || (newData.child('department').isString() && newData.child('department').val().length <= 60)) && (!newData.child('email').exists() || (newData.child('email').isString() && newData.child('email').val().length <= 120))",
+        "role": {
+          ".validate": "true"
+        },
+        "name": {
+          ".validate": "true"
+        },
+        "active": {
+          ".validate": "true"
+        },
+        "department": {
+          ".validate": "true"
+        },
+        "email": {
+          ".validate": "true"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "robot": {
-      ".read": true,
-      ".write": true
+      ".read": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff' || root.child('users').child(auth.uid).child('role').val() === 'robot'))",
+      "status": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "head_state": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "live_camera": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "attendance": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "attendance_summary": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "enrollment_status": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "students": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "alerts": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "circuit_debug": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "deliveries": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "logs": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "command_ack": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "notifications": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'robot')"
+      },
+      "location": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff' || root.child('users').child(auth.uid).child('role').val() === 'robot'))",
+        "current_location": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+        }
+      },
+      "qa_history": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff' || root.child('users').child(auth.uid).child('role').val() === 'robot'))",
+        "$id": {
+          ".validate": "newData.child('question').isString() && newData.child('question').val().length <= 500 && (!newData.child('answer').exists() || (newData.child('answer').isString() && newData.child('answer').val().length <= 4000))"
+        }
+      },
+      "command": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".validate": "newData.hasChildren(['mode', 'timestamp']) && newData.child('mode').isString() && (newData.child('mode').val() === 'IDLE' || newData.child('mode').val() === 'TUTOR' || newData.child('mode').val() === 'ATTENDANCE' || newData.child('mode').val() === 'LAB_ASSISTANT' || newData.child('mode').val() === 'CIRCUIT_DEBUG' || newData.child('mode').val() === 'EXAM_PROCTOR' || newData.child('mode').val() === 'EMERGENCY_STOP') && newData.child('timestamp').isNumber() && (!newData.child('location').exists() || (newData.child('location').isString() && newData.child('location').val().length <= 40)) && (!newData.child('class_name').exists() || (newData.child('class_name').isString() && newData.child('class_name').val().length <= 40))",
+        "mode": {
+          ".validate": "true"
+        },
+        "location": {
+          ".validate": "true"
+        },
+        "class_name": {
+          ".validate": "true"
+        },
+        "timestamp": {
+          ".validate": "true"
+        },
+        "$other": {
+          ".validate": "false"
+        }
+      },
+      "manual_control": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".validate": "newData.hasChildren(['action', 'timestamp']) && newData.child('action').isString() && (newData.child('action').val() === 'forward' || newData.child('action').val() === 'backward' || newData.child('action').val() === 'left' || newData.child('action').val() === 'right' || newData.child('action').val() === 'stop' || newData.child('action').val() === 'clear_estop' || newData.child('action').val() === 'estop' || newData.child('action').val() === 'speak' || newData.child('action').val() === 'autofocus' || newData.child('action').val() === 'snapshot' || newData.child('action').val() === 'obstacle_toggle' || newData.child('action').val() === 'set_location' || newData.child('action').val() === 'lift_up' || newData.child('action').val() === 'lift_down' || newData.child('action').val() === 'pan' || newData.child('action').val() === 'chin_up' || newData.child('action').val() === 'chin_down' || newData.child('action').val() === 'chin_center' || newData.child('action').val() === 'chin' || newData.child('action').val() === 'sweep' || newData.child('action').val() === 'rotate_left_90' || newData.child('action').val() === 'rotate_right_90' || newData.child('action').val() === 'turn_180' || newData.child('action').val() === 'safe_shutdown' || newData.child('action').val() === 'reboot') && ((newData.child('action').val() !== 'safe_shutdown' && newData.child('action').val() !== 'reboot') || (auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'admin')) && newData.child('timestamp').isNumber() && (!newData.child('speed').exists() || (newData.child('speed').isNumber() && newData.child('speed').val() >= 0 && newData.child('speed').val() <= 1)) && (!newData.child('angle').exists() || (newData.child('angle').isNumber() && newData.child('angle').val() >= -90 && newData.child('angle').val() <= 90)) && (!newData.child('text').exists() || (newData.child('text').isString() && newData.child('text').val().length <= 300)) && (!newData.child('enabled').exists() || newData.child('enabled').isBoolean()) && (!newData.child('location').exists() || (newData.child('location').isString() && newData.child('location').val().length <= 40)) && (!newData.child('class_name').exists() || (newData.child('class_name').isString() && newData.child('class_name').val().length <= 40))",
+        "action": {
+          ".validate": "true"
+        },
+        "speed": {
+          ".validate": "true"
+        },
+        "angle": {
+          ".validate": "true"
+        },
+        "text": {
+          ".validate": "true"
+        },
+        "enabled": {
+          ".validate": "true"
+        },
+        "location": {
+          ".validate": "true"
+        },
+        "class_name": {
+          ".validate": "true"
+        },
+        "timestamp": {
+          ".validate": "true"
+        },
+        "$other": {
+          ".validate": "false"
+        }
+      },
+      "enroll_request": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".validate": "newData.hasChildren(['name', 'timestamp']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 60 && newData.child('timestamp').isNumber() && (!newData.child('student_id').exists() || (newData.child('student_id').isString() && newData.child('student_id').val().length <= 30)) && (!newData.child('class_year').exists() || (newData.child('class_year').isString() && newData.child('class_year').val().length <= 30)) && (!newData.child('image_b64').exists() || (newData.child('image_b64').isString() && newData.child('image_b64').val().length <= 300000)) && (!newData.child('timeout_per_step_sec').exists() || (newData.child('timeout_per_step_sec').isNumber() && newData.child('timeout_per_step_sec').val() >= 3 && newData.child('timeout_per_step_sec').val() <= 60))",
+        "images_b64": {
+          "$pose": {
+            ".validate": "newData.isString() && newData.val().length <= 300000"
+          }
+        },
+        "student_id": {
+          ".validate": "true"
+        },
+        "name": {
+          ".validate": "true"
+        },
+        "class_year": {
+          ".validate": "true"
+        },
+        "image_b64": {
+          ".validate": "true"
+        },
+        "timestamp": {
+          ".validate": "true"
+        },
+        "timeout_per_step_sec": {
+          ".validate": "true"
+        },
+        "$other": {
+          ".validate": "false"
+        }
+      },
+      "syllabus": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".validate": "newData.hasChildren(['content']) && newData.child('content').isString() && newData.child('content').val().length <= 200000 && (!newData.child('title').exists() || (newData.child('title').isString() && newData.child('title').val().length <= 120)) && (!newData.child('uploaded_at').exists() || (newData.child('uploaded_at').isString() && newData.child('uploaded_at').val().length <= 40))",
+        "title": {
+          ".validate": "true"
+        },
+        "content": {
+          ".validate": "true"
+        },
+        "uploaded_at": {
+          ".validate": "true"
+        },
+        "$other": {
+          ".validate": "false"
+        }
+      },
+      "config": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        ".validate": "(!newData.child('default_drive_speed').exists() || (newData.child('default_drive_speed').isNumber() && newData.child('default_drive_speed').val() >= 0.1 && newData.child('default_drive_speed').val() <= 1)) && (!newData.child('turn_speed').exists() || (newData.child('turn_speed').isNumber() && newData.child('turn_speed').val() >= 0.1 && newData.child('turn_speed').val() <= 1)) && (!newData.child('patrol_speed').exists() || (newData.child('patrol_speed').isNumber() && newData.child('patrol_speed').val() >= 0.1 && newData.child('patrol_speed').val() <= 1)) && (!newData.child('head_lift_speed').exists() || (newData.child('head_lift_speed').isNumber() && newData.child('head_lift_speed').val() >= 0.1 && newData.child('head_lift_speed').val() <= 1)) && (!newData.child('head_lift_up_sec').exists() || (newData.child('head_lift_up_sec').isNumber() && newData.child('head_lift_up_sec').val() >= 0.2 && newData.child('head_lift_up_sec').val() <= 15)) && (!newData.child('head_lift_down_sec').exists() || (newData.child('head_lift_down_sec').isNumber() && newData.child('head_lift_down_sec').val() >= 0.2 && newData.child('head_lift_down_sec').val() <= 15)) && (!newData.child('servo_step_deg').exists() || (newData.child('servo_step_deg').isNumber() && newData.child('servo_step_deg').val() >= 5 && newData.child('servo_step_deg').val() <= 90)) && (!newData.child('lab_bench_drive_sec').exists() || (newData.child('lab_bench_drive_sec').isNumber() && newData.child('lab_bench_drive_sec').val() >= 0.5 && newData.child('lab_bench_drive_sec').val() <= 30)) && (!newData.child('manual_drive_timeout_sec').exists() || (newData.child('manual_drive_timeout_sec').isNumber() && newData.child('manual_drive_timeout_sec').val() >= 0.5 && newData.child('manual_drive_timeout_sec').val() <= 15)) && (!newData.child('chin_up_angle').exists() || (newData.child('chin_up_angle').isNumber() && newData.child('chin_up_angle').val() >= 5 && newData.child('chin_up_angle').val() <= 60)) && (!newData.child('chin_down_angle').exists() || (newData.child('chin_down_angle').isNumber() && newData.child('chin_down_angle').val() >= -60 && newData.child('chin_down_angle').val() <= -5)) && (!newData.child('obstacle_backup_sec').exists() || (newData.child('obstacle_backup_sec').isNumber() && newData.child('obstacle_backup_sec').val() >= 0.2 && newData.child('obstacle_backup_sec').val() <= 5)) && (!newData.child('enable_research').exists() || newData.child('enable_research').isBoolean()) && (!newData.child('obstacle_avoidance_enabled').exists() || newData.child('obstacle_avoidance_enabled').isBoolean()) && (!newData.child('language_mode').exists() || (newData.child('language_mode').val() === 'auto' || newData.child('language_mode').val() === 'tamil' || newData.child('language_mode').val() === 'english')) && (!newData.child('tamil_voice').exists() || (newData.child('tamil_voice').isString() && newData.child('tamil_voice').val().length <= 40)) && (!newData.child('english_voice').exists() || (newData.child('english_voice').isString() && newData.child('english_voice').val().length <= 40))"
+      },
+      "bookings": {
+        "$id": {
+          ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')) && (!data.exists() || data.child('staff_id').val() === auth.uid || (auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'admin'))",
+          ".validate": "newData.hasChildren(['staff_id', 'class_name', 'subject', 'time_slot', 'mode', 'status']) && newData.child('staff_id').val() === (data.exists() ? data.child('staff_id').val() : auth.uid) && newData.child('class_name').isString() && newData.child('class_name').val().length >= 1 && newData.child('class_name').val().length <= 60 && newData.child('subject').isString() && newData.child('subject').val().length >= 1 && newData.child('subject').val().length <= 80 && newData.child('time_slot').isString() && newData.child('time_slot').val().length <= 30 && newData.child('mode').isString() && newData.child('mode').val().length <= 20 && (newData.child('status').val() === 'BOOKED' || newData.child('status').val() === 'IN_PROGRESS' || newData.child('status').val() === 'COMPLETED' || newData.child('status').val() === 'CANCELLED') && (!newData.child('staff_name').exists() || (newData.child('staff_name').isString() && newData.child('staff_name').val().length <= 80)) && (!newData.child('department').exists() || (newData.child('department').isString() && newData.child('department').val().length <= 60)) && (!newData.child('created_at').exists() || (newData.child('created_at').isString() && newData.child('created_at').val().length <= 40))"
+        }
+      }
     }
   }
 }

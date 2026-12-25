@@ -15,3 +15,9 @@ __pycache__/
 # Runtime Logs & Temporary Files
 .DS_Store
 Thumbs.db
+
+# Local private credentials (never commit)
+.secrets/
+*.keystore
+*.jks
+keystore.properties

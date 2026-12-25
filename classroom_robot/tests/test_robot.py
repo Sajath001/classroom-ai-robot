@@ -563,5 +563,57 @@ class TestClassFilteringHealthBatteryAndSummary(unittest.TestCase):
         ultra.close()
 
 
+class TestRobotFirebaseAuth(unittest.TestCase):
+    def test_replay_protection_rejects_stale_and_untimestamped_commands(self) -> None:
+        import time as _t
+        from core.cloud_sync import CloudSyncManager
+
+        now_ms = int(_t.time() * 1000)
+        self.assertFalse(CloudSyncManager.is_stale_command({"action": "forward", "timestamp": now_ms}))
+        self.assertTrue(CloudSyncManager.is_stale_command({"action": "forward", "timestamp": now_ms - 10 * 60 * 1000}))
+        self.assertTrue(CloudSyncManager.is_stale_command({"action": "forward", "timestamp": now_ms + 10 * 60 * 1000}))
+        self.assertTrue(CloudSyncManager.is_stale_command({"action": "forward"}))
+        self.assertTrue(CloudSyncManager.is_stale_command({"action": "forward", "timestamp": "now"}))
+        # Power actions must be much fresher (30 s) than normal commands (90 s)
+        self.assertTrue(CloudSyncManager.is_stale_command({"action": "safe_shutdown", "timestamp": now_ms - 60 * 1000}))
+        self.assertFalse(CloudSyncManager.is_stale_command({"action": "forward", "timestamp": now_ms - 60 * 1000}))
+        self.assertFalse(CloudSyncManager.is_stale_command({"action": "reboot", "timestamp": now_ms - 5 * 1000}))
+    def test_token_sign_in_refresh_and_failure_backoff(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from core.firebase_auth import FirebaseRestAuth
+
+        def fake_resp(status: int, body: dict) -> MagicMock:
+            r = MagicMock()
+            r.status_code = status
+            r.json.return_value = body
+            return r
+
+        auth = FirebaseRestAuth("KEY", "robot@example.com", "pw")
+        self.assertTrue(auth.configured)
+        with patch("core.firebase_auth.requests.post") as post:
+            post.return_value = fake_resp(
+                200, {"idToken": "T1", "refreshToken": "R1", "expiresIn": "3600", "localId": "uid1"}
+            )
+            self.assertEqual(auth.get_token(), "T1")
+            self.assertEqual(auth.get_token(), "T1")  # cached, no second HTTP call
+            self.assertEqual(post.call_count, 1)
+
+            auth._expires_at = 0.0  # force expiry -> uses refresh token
+            post.return_value = fake_resp(
+                200, {"id_token": "T2", "refresh_token": "R2", "expires_in": "3600"}
+            )
+            self.assertEqual(auth.get_token(), "T2")
+            self.assertIn("securetoken", post.call_args.args[0])
+
+        bad = FirebaseRestAuth("KEY", "robot@example.com", "wrong")
+        with patch("core.firebase_auth.requests.post") as post:
+            post.return_value = fake_resp(400, {"error": {"message": "INVALID_PASSWORD"}})
+            self.assertEqual(bad.get_token(), "")
+            self.assertEqual(bad.get_token(), "")  # back-off: no hammering the auth API
+            self.assertEqual(post.call_count, 1)
+
+        self.assertFalse(FirebaseRestAuth("", "", "").configured)
+
+
 if __name__ == "__main__":
     unittest.main()

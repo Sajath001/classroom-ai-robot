@@ -15,6 +15,7 @@ import json
 import logging
 import queue
 import threading
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -22,6 +23,7 @@ from typing import Any, Callable, Dict, List, Optional
 import requests
 
 import config
+from core.firebase_auth import FirebaseRestAuth
 
 logger = logging.getLogger("robot.cloud")
 
@@ -53,6 +55,11 @@ class CloudSyncManager:
         self.firebase_url: str = config.FIREBASE_URL.rstrip("/")
         self.auth_token: str = config.FIREBASE_AUTH_TOKEN
         self.enabled: bool = bool(self.firebase_url)
+        self._auth: Optional[FirebaseRestAuth] = None
+        if config.ROBOT_AUTH_EMAIL and config.ROBOT_AUTH_PASSWORD:
+            self._auth = FirebaseRestAuth(
+                config.FIREBASE_API_KEY, config.ROBOT_AUTH_EMAIL, config.ROBOT_AUTH_PASSWORD
+            )
         self._admin_db: Any = None
         self._mock_log_path: Path = config.LOGS_DIR / "cloud_mock.jsonl"
 
@@ -113,8 +120,9 @@ class CloudSyncManager:
     def _rest_url(self, path: str) -> str:
         clean = path.strip("/")
         url = f"{self.firebase_url}/{clean}.json"
-        if self.auth_token:
-            url += f"?auth={self.auth_token}"
+        token = self._auth.get_token() if self._auth is not None else self.auth_token
+        if token:
+            url += f"?auth={token}"
         return url
 
     def get_node(self, path: str) -> Any:
@@ -545,13 +553,31 @@ class CloudSyncManager:
                 self._check_remote_nodes()
             self._stop_event.wait(config.CLOUD_POLL_INTERVAL_SEC)
 
+    @staticmethod
+    def is_stale_command(payload: Dict[str, Any], max_age_sec: float = 90.0) -> bool:
+        """
+        Replay protection: a command whose `timestamp` (epoch ms) is older (or further in the future)
+        than `max_age_sec` is ignored. Prevents an old `safe_shutdown`/`reboot` left in the database
+        from firing again when the robot boots, and blunts replay of captured commands.
+        Privileged power actions must be even fresher (30 s).
+        """
+        action = str(payload.get("action", "")).lower()
+        if action in ("safe_shutdown", "reboot"):
+            max_age_sec = min(max_age_sec, 30.0)
+        ts = payload.get("timestamp")
+        if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+            return True  # commands without a numeric timestamp are never executed
+        return abs(time.time() - float(ts) / 1000.0) > max_age_sec
+
     def _check_remote_nodes(self) -> None:
         cmd = self.get_node("robot/command")
         if isinstance(cmd, dict):
             ts = cmd.get("timestamp") or json.dumps(cmd, sort_keys=True)
             if ts != self._last_command_ts:
                 self._last_command_ts = ts
-                if self.on_command:
+                if self.is_stale_command(cmd):
+                    logger.warning("Ignored stale/invalid cloud command (replay protection): %s", cmd.get("mode"))
+                elif self.on_command:
                     self.on_command(cmd)
 
         manual = self.get_node("robot/manual_control")
@@ -559,7 +585,9 @@ class CloudSyncManager:
             ts = manual.get("timestamp") or json.dumps(manual, sort_keys=True)
             if ts != self._last_manual_ts:
                 self._last_manual_ts = ts
-                if self.on_manual_control:
+                if self.is_stale_command(manual):
+                    logger.warning("Ignored stale/invalid manual control (replay protection): %s", manual.get("action"))
+                elif self.on_manual_control:
                     self.on_manual_control(manual)
 
         cfg = self.get_node("robot/config")
