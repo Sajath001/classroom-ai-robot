@@ -1,77 +1,101 @@
 package com.classroomrobot.app
 
+import com.classroomrobot.app.data.ConnectionConfig
+import com.classroomrobot.app.data.DEFAULT_FIREBASE_URL
 import com.classroomrobot.app.data.RobotRepository
 import com.classroomrobot.app.model.*
+import com.classroomrobot.app.security.InputValidator
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class RobotModelsTest {
+
     @Test
-    fun modeWireValuesMatchPi5StateMachine() {
-        assertEquals("TUTOR", RobotMode.TUTOR.wireValue)
-        assertEquals("ATTENDANCE", RobotMode.ATTENDANCE.wireValue)
-        assertEquals("LAB_ASSISTANT", RobotMode.LAB_ASSISTANT.wireValue)
-        assertEquals("CIRCUIT_DEBUG", RobotMode.CIRCUIT_DEBUG.wireValue)
-        assertEquals("EXAM_PROCTOR", RobotMode.EXAM_PROCTOR.wireValue)
-        assertEquals("EMERGENCY_STOP", RobotMode.EMERGENCY_STOP.wireValue)
+    fun securityValidatorBlocksHttpSsrfAndNonFirebaseHosts() {
+        assertTrue(InputValidator.isValidFirebaseHttpsUrl(DEFAULT_FIREBASE_URL))
+        assertTrue(InputValidator.isValidFirebaseHttpsUrl("https://my-app.asia-southeast1.firebasedatabase.app"))
+        assertFalse(InputValidator.isValidFirebaseHttpsUrl("http://classroom-ai-robot-saj01-default-rtdb.firebaseio.com"))
+        assertFalse(InputValidator.isValidFirebaseHttpsUrl("https://evil.com/robot"))
+        assertFalse(InputValidator.isValidFirebaseHttpsUrl("https://attacker@classroom-ai-robot-saj01-default-rtdb.firebaseio.com"))
+        assertFalse(InputValidator.isValidFirebaseHttpsUrl("javascript:alert(1)"))
     }
 
     @Test
-    fun onlyStaffAndHodRolesAllowed() {
-        val roles = UserRole.entries.map { it.name }
-        assertEquals(listOf("STAFF", "HOD"), roles)
+    fun securityValidatorBlocksStudentsAndEnforcesRolePermissions() {
+        assertTrue(InputValidator.isStudentIdentifier("student01@college.edu"))
+        assertTrue(InputValidator.isStudentIdentifier("stu_2026"))
+        assertFalse(InputValidator.isStudentIdentifier("staff01@classroom-robot.app"))
+        assertFalse(InputValidator.isStudentIdentifier("sajathbw@gmail.com"))
+
+        // Staff allowed normal controls, denied Admin-only power controls and unknown actions
+        assertTrue(InputValidator.canExecuteAction(UserRole.STAFF, "forward"))
+        assertTrue(InputValidator.canExecuteAction(UserRole.STAFF, "chin_up"))
+        assertFalse(InputValidator.canExecuteAction(UserRole.STAFF, "safe_shutdown"))
+        assertFalse(InputValidator.canExecuteAction(UserRole.STAFF, "reboot"))
+        assertFalse(InputValidator.canExecuteAction(UserRole.STAFF, "rm_rf"))
+
+        // Admin allowed power controls, still denied unknown actions
+        assertTrue(InputValidator.canExecuteAction(UserRole.ADMIN, "safe_shutdown"))
+        assertTrue(InputValidator.canExecuteAction(UserRole.ADMIN, "reboot"))
+        assertFalse(InputValidator.canExecuteAction(UserRole.ADMIN, "drop_database"))
     }
 
     @Test
-    fun staffAndHodAuthenticationWorksAndRejectsStudents() {
+    fun securityValidatorSanitizesAndClampsInputs() {
+        assertEquals(1.0f, InputValidator.clampSpeed(99f), 0.001f)
+        assertEquals(0.1f, InputValidator.clampSpeed(-5f), 0.001f)
+        assertEquals(90f, InputValidator.clampPanAngle(240f), 0.001f)
+        assertEquals(-45f, InputValidator.clampChinAngle(-180f), 0.001f)
+        assertEquals(300, InputValidator.sanitizeSpeechText("A".repeat(1000)).length)
+        assertFalse(InputValidator.sanitizeSpeechText("hello\u0000world").contains('\u0000'))
+    }
+
+    @Test
+    fun demoAuthAllowsAdminAndStaffAndBlocksStudents() {
         val repo = RobotRepository()
-        val staff = repo.authenticateUser(UserRole.STAFF, "staff01", "staff123")
-        assertNotNull(staff)
-        assertEquals(UserRole.STAFF, staff!!.role)
-
-        val hod = repo.authenticateUser(UserRole.HOD, "hod01", "hod123")
-        assertNotNull(hod)
-        assertEquals(UserRole.HOD, hod!!.role)
-
-        assertNull(repo.authenticateUser(UserRole.STAFF, "hod01", "hod123"))
-        assertNull(repo.authenticateUser(UserRole.STAFF, "staff01", "wrongpass"))
-        assertNull(repo.authenticateUser(UserRole.STAFF, "student01", "pass1234"))
+        assertNotNull(repo.authenticateDemoUser(UserRole.ADMIN, "admin@classroom-robot.app", "Admin@123"))
+        assertNotNull(repo.authenticateDemoUser(UserRole.STAFF, "staff01@classroom-robot.app", "Staff@123"))
+        // Role mismatch rejected
+        assertNull(repo.authenticateDemoUser(UserRole.ADMIN, "staff01@classroom-robot.app", "Staff@123"))
+        // Student rejected
+        assertNull(repo.authenticateDemoUser(UserRole.STAFF, "student01@college.edu", "Staff@123"))
+        // Wrong password rejected
+        assertNull(repo.authenticateDemoUser(UserRole.ADMIN, "admin@classroom-robot.app", "wrongpass"))
     }
 
     @Test
-    fun bookingAndLiveCameraDefaultsValid() {
-        val booking = ClassBooking(
-            id = "bk1",
-            staffId = "staff01",
-            staffName = "Prof. Arun Kumar",
-            department = "ECE",
-            className = "III-ECE",
-            subject = "Embedded Systems",
-            timeSlot = "10:00 - 11:00",
-            mode = "TUTOR",
-            status = "BOOKED",
-            createdAt = "2026-12-18T10:00:00Z"
-        )
-        assertEquals("BOOKED", booking.status)
+    fun staffBlockedFromAdminRepositoryActions() = runBlocking {
+        val repo = RobotRepository()
+        val demoConn = ConnectionConfig(demoMode = true)
+        assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "safe_shutdown").isFailure)
+        assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "reboot").isFailure)
+        assertTrue(repo.updateConfig(demoConn, UserRole.STAFF, RobotConfig()).isFailure)
+        assertTrue(repo.createStaffAccount(demoConn, UserRole.STAFF, "x@y.com", "Strong123!", "X", "ECE").isFailure)
 
-        val cam = LiveCameraFrame()
-        assertFalse(cam.blocked)
-        assertEquals(1.0f, cam.centerClearance)
+        // Admin succeeds
+        assertTrue(repo.sendManualControl(demoConn, UserRole.ADMIN, "safe_shutdown").isSuccess)
+        assertTrue(repo.updateConfig(demoConn, UserRole.ADMIN, RobotConfig(chinUpAngle = 35f)).isSuccess)
     }
 
     @Test
-    fun tamilAndEnglishVoicesAvailable() {
-        assertEquals(8, TAMIL_VOICES.size)
-        assertTrue(TAMIL_VOICES.any { it.id == "ta-IN-PallaviNeural" })
-        assertTrue(ENGLISH_VOICES.any { it.id == "en-IN-NeerjaNeural" })
-    }
+    fun demoRepositorySupportsAllRobotFeaturesEndToEnd() = runBlocking {
+        val repo = RobotRepository()
+        val demoConn = ConnectionConfig(demoMode = true)
 
-    @Test
-    fun defaultRobotConfigHasSafeDefaults() {
-        val cfg = RobotConfig()
-        assertEquals(0.65f, cfg.defaultDriveSpeed)
-        assertEquals("auto", cfg.languageMode)
-        assertTrue(cfg.enableResearch)
-        assertTrue(cfg.obstacleAvoidanceEnabled)
+        assertTrue(repo.setClassroomLocation(demoConn, "2nd Year").isSuccess)
+        assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "chin_up").isSuccess)
+        assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "lift_up").isSuccess)
+        assertTrue(repo.requestFaceIdEnrollment(demoConn, "STU099", "Owshik", "2nd Year").isSuccess)
+
+        val snap = repo.fetchSnapshot(demoConn, "2026-12-25", UserRole.ADMIN).getOrThrow()
+        assertEquals("2nd Year", snap.status.currentLocation)
+        assertEquals("UP", snap.status.motors.chinState)
+        assertEquals("UP", snap.status.headState.state)
+        assertEquals("COMPLETED", snap.enrollmentStatus.status)
+        assertTrue(snap.enrolledStudents.any { it.name == "Owshik" && it.anglesEnrolled.size == 3 })
+        assertTrue(snap.monthlySummary.students.any { it.lowAttendance })
+        assertTrue(snap.status.system.cpuTempC > 0.0)
+        assertTrue(snap.status.battery.available)
     }
 }

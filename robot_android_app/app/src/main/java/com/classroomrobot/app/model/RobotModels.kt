@@ -2,16 +2,37 @@ package com.classroomrobot.app.model
 
 import java.time.LocalDate
 
-enum class UserRole(val label: String) {
-    STAFF("Staff"),
-    HOD("HOD (Head of Dept)")
+enum class UserRole(val wireValue: String, val label: String) {
+    STAFF("staff", "Staff"),
+    ADMIN("admin", "Admin")
+}
+
+enum class ThemeMode(val wireValue: String, val label: String) {
+    SYSTEM("system", "System"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark");
+
+    companion object {
+        fun fromWire(value: String): ThemeMode =
+            entries.firstOrNull { it.wireValue.equals(value, ignoreCase = true) } ?: SYSTEM
+    }
 }
 
 data class LoggedInUser(
     val userId: String,
+    val email: String = "",
     val name: String,
     val department: String,
     val role: UserRole
+)
+
+data class ManagedUser(
+    val uid: String,
+    val name: String,
+    val email: String,
+    val department: String,
+    val role: String,
+    val active: Boolean
 )
 
 data class ClassBooking(
@@ -44,7 +65,7 @@ enum class RobotMode(
 ) {
     IDLE("IDLE", "Idle / Standby", "All autonomous modes stopped"),
     TUTOR("TUTOR", "1. Autonomous Tutor", "Syllabus planner & Tamil/EN Q&A"),
-    ATTENDANCE("ATTENDANCE", "2. Attendance Scan", "Head-lift + 180° sweep + Face ID"),
+    ATTENDANCE("ATTENDANCE", "2. Attendance Scan", "Class-wise 180° sweep + 3-angle Face ID"),
     LAB_ASSISTANT("LAB_ASSISTANT", "3. Lab Assistant", "Voice component pickup & delivery"),
     CIRCUIT_DEBUG("CIRCUIT_DEBUG", "4. Circuit Debugger", "Camera breadboard safety & fix loop"),
     EXAM_PROCTOR("EXAM_PROCTOR", "5. Exam Proctor", "Aisle patrol & malpractice detection"),
@@ -75,9 +96,43 @@ val ENGLISH_VOICES = listOf(
     VoiceOption("en-IN-PrabhatNeural", "Prabhat (Male, Indian EN)", "en-IN")
 )
 
+val DEFAULT_CLASSROOM_LOCATIONS = listOf(
+    "1st Year",
+    "2nd Year",
+    "3rd Year",
+    "Robotics Lab",
+    "Exam Hall",
+    "Staff Room"
+)
+
+data class SystemHealth(
+    val cpuTempC: Double = 0.0,
+    val overheating: Boolean = false,
+    val cpuPct: Double = 0.0,
+    val ramPct: Double = 0.0,
+    val diskPct: Double = 0.0,
+    val wifiRssiDbm: Int? = null,
+    val wifiSignalPct: Int? = null
+)
+
+data class BatteryStatus(
+    val available: Boolean = false,
+    val voltage: Double? = null,
+    val batteryPct: Double? = null,
+    val lowBattery: Boolean = false
+)
+
+data class HeadState(
+    val state: String = "DOWN",
+    val isUp: Boolean = false,
+    val updatedAt: String = ""
+)
+
 data class MotorStatus(
     val headState: String = "DOWN",
     val panAngleDeg: Float = 0f,
+    val chinAngleDeg: Float = 0f,
+    val chinState: String = "CENTER",
     val estopActive: Boolean = false,
     val driveSpeed: Float = 0.65f
 )
@@ -85,6 +140,8 @@ data class MotorStatus(
 data class RobotStatus(
     val online: Boolean = false,
     val state: String = "IDLE",
+    val currentLocation: String = "1st Year",
+    val availableClasses: List<String> = DEFAULT_CLASSROOM_LOCATIONS,
     val uptimeSec: Double = 0.0,
     val simulationMode: Boolean = true,
     val geminiMock: Boolean = true,
@@ -93,8 +150,12 @@ data class RobotStatus(
     val englishVoice: String = "en-IN-NeerjaNeural",
     val enableResearch: Boolean = true,
     val obstacleAvoidance: Boolean = true,
+    val ultrasonicCm: Double? = null,
     val updatedAt: String = "",
-    val motors: MotorStatus = MotorStatus()
+    val motors: MotorStatus = MotorStatus(),
+    val headState: HeadState = HeadState(),
+    val system: SystemHealth = SystemHealth(),
+    val battery: BatteryStatus = BatteryStatus()
 )
 
 data class CommandAck(
@@ -111,6 +172,8 @@ data class RobotConfig(
     val headLiftUpSec: Float = 2.5f,
     val headLiftDownSec: Float = 2.3f,
     val servoStepDeg: Int = 30,
+    val chinUpAngle: Float = 30f,
+    val chinDownAngle: Float = -30f,
     val labBenchDriveSec: Float = 3.0f,
     val manualDriveTimeoutSec: Float = 3.0f,
     val languageMode: String = "auto",
@@ -119,6 +182,27 @@ data class RobotConfig(
     val enableResearch: Boolean = true,
     val obstacleAvoidanceEnabled: Boolean = true,
     val obstacleBackupSec: Float = 0.8f
+)
+
+data class EnrollmentStatus(
+    val studentId: String = "",
+    val name: String = "",
+    val step: Int = 0,
+    val totalSteps: Int = 3,
+    val pose: String = "",
+    val status: String = "IDLE", // IDLE | SCANNING | CAPTURED | COMPLETED | FAILED
+    val instruction: String = "",
+    val capturedPoses: List<String> = emptyList(),
+    val updatedAt: String = ""
+)
+
+data class EnrolledStudent(
+    val id: String,
+    val name: String,
+    val classYear: String,
+    val anglesEnrolled: List<String> = emptyList(),
+    val thumbnailB64: String = "",
+    val enrolledAt: String = ""
 )
 
 data class AttendanceRecord(
@@ -132,10 +216,41 @@ data class AttendanceRecord(
 
 data class AttendanceReport(
     val date: String = LocalDate.now().toString(),
+    val location: String = "",
     val totalPresent: Int = 0,
     val totalAbsent: Int = 0,
     val present: List<AttendanceRecord> = emptyList(),
     val absent: List<AttendanceRecord> = emptyList()
+)
+
+data class MonthlyStudentStat(
+    val studentId: String,
+    val name: String,
+    val classYear: String,
+    val daysPresent: Int,
+    val daysAbsent: Int,
+    val totalDays: Int,
+    val attendancePct: Double,
+    val lowAttendance: Boolean
+)
+
+data class MonthlyAttendanceSummary(
+    val windowStart: String = "",
+    val windowEnd: String = "",
+    val lowAttendanceThresholdPct: Double = 75.0,
+    val totalStudentsTracked: Int = 0,
+    val lowAttendanceCount: Int = 0,
+    val students: List<MonthlyStudentStat> = emptyList()
+)
+
+data class RobotNotification(
+    val id: String,
+    val type: String,
+    val severity: String, // CRITICAL | WARNING | INFO
+    val title: String,
+    val message: String,
+    val playSound: Boolean,
+    val timestamp: String
 )
 
 data class QaEntry(

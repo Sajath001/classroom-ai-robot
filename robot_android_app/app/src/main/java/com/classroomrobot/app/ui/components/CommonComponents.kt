@@ -28,51 +28,39 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.classroomrobot.app.ui.theme.*
+import com.classroomrobot.app.ui.theme.LocalRobotPalette
 
 @Composable
 fun GlossyBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val p = LocalRobotPalette.current
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(WarmWhiteTop, WarmWhiteMid, WarmWhiteBot)
-                )
-            )
+            .background(Brush.verticalGradient(colors = listOf(p.bgTop, p.bgMid, p.bgBot)))
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(OrangePrimary.copy(alpha = 0.16f), Color.Transparent),
-                    center = Offset(w * 0.14f, h * 0.12f),
+                    colors = listOf(p.orbPrimary, Color.Transparent),
+                    center = Offset(w * 0.12f, h * 0.10f),
                     radius = w * 0.72f
                 ),
-                center = Offset(w * 0.14f, h * 0.12f),
+                center = Offset(w * 0.12f, h * 0.10f),
                 radius = w * 0.72f
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(OrangeLight.copy(alpha = 0.14f), Color.Transparent),
-                    center = Offset(w * 0.88f, h * 0.48f),
+                    colors = listOf(p.orbSecondary, Color.Transparent),
+                    center = Offset(w * 0.88f, h * 0.52f),
                     radius = w * 0.68f
                 ),
-                center = Offset(w * 0.88f, h * 0.48f),
+                center = Offset(w * 0.88f, h * 0.52f),
                 radius = w * 0.68f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(AmberWarn.copy(alpha = 0.10f), Color.Transparent),
-                    center = Offset(w * 0.22f, h * 0.88f),
-                    radius = w * 0.65f
-                ),
-                center = Offset(w * 0.22f, h * 0.88f),
-                radius = w * 0.65f
             )
         }
         content()
@@ -84,39 +72,35 @@ fun GlossyCard(
     modifier: Modifier = Modifier,
     accentColor: Color? = null,
     cornerRadius: Dp = 18.dp,
-    contentPadding: Dp = 14.dp,
+    contentPadding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val p = LocalRobotPalette.current
     val shape = RoundedCornerShape(cornerRadius)
-    val tintColor = accentColor ?: OrangePrimary
+    val tint = accentColor ?: p.accent
+
     val baseFill = if (accentColor != null) {
         Brush.verticalGradient(
             colors = listOf(
-                accentColor.copy(alpha = 0.08f),
-                Color.White.copy(alpha = 0.92f),
-                Color(0xF5FFFBF7)
+                accentColor.copy(alpha = if (p.isDark) 0.14f else 0.07f),
+                p.cardSurface
             )
         )
     } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.94f),
-                Color(0xF2FFFBF7)
-            )
-        )
+        Brush.verticalGradient(colors = listOf(p.cardSurface, p.cardSurfaceElevated))
     }
+
     val sheenBrush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.65f),
-            Color.White.copy(alpha = 0.12f),
+            Color.White.copy(alpha = if (p.isDark) 0.08f else 0.60f),
             Color.Transparent
         )
     )
     val borderBrush = Brush.linearGradient(
         colors = listOf(
-            Color.White,
-            tintColor.copy(alpha = 0.35f),
-            tintColor.copy(alpha = 0.15f)
+            if (p.isDark) Color.White.copy(alpha = 0.14f) else Color.White,
+            tint.copy(alpha = if (p.isDark) 0.36f else 0.28f),
+            p.borderSubtle
         )
     )
 
@@ -124,10 +108,10 @@ fun GlossyCard(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
-                elevation = 4.dp,
+                elevation = if (p.isDark) 2.dp else 4.dp,
                 shape = shape,
-                ambientColor = OrangePrimary.copy(alpha = 0.12f),
-                spotColor = OrangeDeep.copy(alpha = 0.16f)
+                ambientColor = tint.copy(alpha = 0.14f),
+                spotColor = tint.copy(alpha = 0.18f)
             )
             .clip(shape)
             .background(baseFill)
@@ -138,7 +122,7 @@ fun GlossyCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             content = content
         )
     }
@@ -150,25 +134,23 @@ fun GlossyButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    gradientColors: List<Color> = listOf(OrangeLight, OrangeDeep),
-    contentColor: Color = Color.White,
+    gradientColors: List<Color>? = null,
+    contentColor: Color? = null,
     icon: ImageVector? = null
 ) {
+    val p = LocalRobotPalette.current
+    val colors = gradientColors ?: if (p.isDark) {
+        listOf(p.accent, p.accentDeep)
+    } else {
+        listOf(Color(0xFFEA580C), p.accent)
+    }
+    val resolvedContentColor = contentColor ?: p.onAccentButton
     val shape = RoundedCornerShape(14.dp)
     val gradBrush = Brush.horizontalGradient(
-        colors = if (enabled) gradientColors else listOf(Color(0xFFE2E8F0), Color(0xFFCBD5E1))
+        colors = if (enabled) colors else listOf(p.progressTrack, p.borderSubtle)
     )
     val highlightBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = 0.32f),
-            Color.Transparent
-        )
-    )
-    val borderBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = if (enabled) 0.65f else 0.25f),
-            OrangeDeep.copy(alpha = if (enabled) 0.25f else 0.10f)
-        )
+        colors = listOf(Color.White.copy(alpha = 0.26f), Color.Transparent)
     )
 
     Box(
@@ -176,16 +158,20 @@ fun GlossyButton(
         modifier = modifier
             .height(48.dp)
             .shadow(
-                elevation = if (enabled) 3.dp else 0.dp,
+                elevation = if (enabled && !p.isDark) 3.dp else 0.dp,
                 shape = shape,
-                ambientColor = OrangePrimary.copy(alpha = 0.18f),
-                spotColor = OrangeDeep.copy(alpha = 0.22f)
+                ambientColor = colors.first().copy(alpha = 0.2f),
+                spotColor = colors.last().copy(alpha = 0.22f)
             )
             .clip(shape)
-            .alpha(if (enabled) 1f else 0.72f)
+            .alpha(if (enabled) 1f else 0.65f)
             .background(gradBrush)
             .background(highlightBrush)
-            .border(1.dp, borderBrush, shape)
+            .border(
+                1.dp,
+                Color.White.copy(alpha = if (enabled) 0.40f else 0.12f),
+                shape
+            )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp)
     ) {
@@ -197,14 +183,14 @@ fun GlossyButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (enabled) contentColor else TextMuted,
+                    tint = if (enabled) resolvedContentColor else p.textMuted,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }
             Text(
                 text = text,
-                color = if (enabled) contentColor else TextMuted,
+                color = if (enabled) resolvedContentColor else p.textMuted,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
                 maxLines = 1
@@ -215,20 +201,14 @@ fun GlossyButton(
 
 @Composable
 fun StatusPill(label: String, color: Color, showDot: Boolean = false) {
+    val p = LocalRobotPalette.current
     val shape = RoundedCornerShape(50)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        color.copy(alpha = 0.14f),
-                        color.copy(alpha = 0.06f)
-                    )
-                )
-            )
-            .border(1.dp, color.copy(alpha = 0.35f), shape)
+            .background(color.copy(alpha = if (p.isDark) 0.18f else 0.12f))
+            .border(1.dp, color.copy(alpha = 0.38f), shape)
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         if (showDot) {
@@ -260,6 +240,7 @@ fun StatusPill(label: String, color: Color, showDot: Boolean = false) {
 
 @Composable
 fun Base64SnapshotImage(base64: String, modifier: Modifier = Modifier) {
+    val p = LocalRobotPalette.current
     val imageBitmap = remember(base64) {
         if (base64.isBlank()) null
         else runCatching {
@@ -278,25 +259,26 @@ fun Base64SnapshotImage(base64: String, modifier: Modifier = Modifier) {
                 .fillMaxWidth()
                 .height(170.dp)
                 .clip(shape)
-                .border(1.dp, OrangePrimary.copy(alpha = 0.30f), shape)
+                .border(1.dp, p.accent.copy(alpha = 0.35f), shape)
         )
     }
 }
 
 @Composable
 fun SectionHeader(title: String, subtitle: String? = null) {
-    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+    val p = LocalRobotPalette.current
+    Column(modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = TextPrimary
+            color = p.textPrimary
         )
         if (!subtitle.isNullOrBlank()) {
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = p.textMuted
             )
         }
     }

@@ -8,8 +8,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.classroomrobot.app.model.*
@@ -17,7 +19,7 @@ import com.classroomrobot.app.ui.components.GlossyButton
 import com.classroomrobot.app.ui.components.GlossyCard
 import com.classroomrobot.app.ui.components.SectionHeader
 import com.classroomrobot.app.ui.components.StatusPill
-import com.classroomrobot.app.ui.theme.*
+import com.classroomrobot.app.ui.theme.LocalRobotPalette
 import com.classroomrobot.app.viewmodel.RobotUiState
 import kotlin.math.roundToInt
 
@@ -25,179 +27,271 @@ import kotlin.math.roundToInt
 fun CalibrationLogsScreen(
     uiState: RobotUiState,
     onSaveConfig: (RobotConfig) -> Unit,
-    onUpdateConnection: (Boolean, String, String) -> Unit,
+    onPowerAction: (String) -> Unit,
+    onCreateStaff: (email: String, password: String, name: String, department: String) -> Unit,
+    onToggleUserActive: (ManagedUser) -> Unit,
+    onSelectTheme: (ThemeMode) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val p = LocalRobotPalette.current
+    val isAdmin = uiState.userRole == UserRole.ADMIN
     var cfg by remember(uiState.config) { mutableStateOf(uiState.config) }
-    var demoMode by remember(uiState.connection) { mutableStateOf(uiState.connection.demoMode) }
-    var firebaseUrl by remember(uiState.connection) { mutableStateOf(uiState.connection.firebaseUrl) }
-    var authToken by remember(uiState.connection) { mutableStateOf(uiState.connection.authToken) }
     var tamilVoiceExpanded by remember { mutableStateOf(false) }
 
+    // Admin staff-creation inputs
+    var newStaffEmail by remember { mutableStateOf("") }
+    var newStaffPass by remember { mutableStateOf("") }
+    var newStaffName by remember { mutableStateOf("") }
+    var newStaffDept by remember { mutableStateOf("ECE") }
+
+    // Confirmation dialog for Safe Shutdown / Reboot
+    var pendingPowerAction by remember { mutableStateOf<String?>(null) }
+
+    pendingPowerAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { pendingPowerAction = null },
+            title = {
+                Text(
+                    if (action == "reboot") "Confirm Safe Reboot" else "Confirm Safe Shutdown",
+                    color = p.error,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text("This will stop all robot motors and safely ${if (action == "reboot") "reboot" else "power off"} the Raspberry Pi 5.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onPowerAction(action)
+                        pendingPowerAction = null
+                    }
+                ) { Text("Confirm") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingPowerAction = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("admin_screen"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Voice & Research Settings
+        // 1. Appearance (Light / Dark / System Mode)
         item {
-            SectionHeader("Bilingual Voice & AI Research", "Applied live to Pi 5 /robot/config")
-            GlossyCard(accentColor = OrangeDeep) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Enable Web Research Grounding", fontWeight = FontWeight.SemiBold)
-                        Text("Gemini researches questions outside syllabus", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(
-                        checked = cfg.enableResearch,
-                        onCheckedChange = { cfg = cfg.copy(enableResearch = it) }
-                    )
-                }
-
-                Text("Tamil Neural Voice", fontWeight = FontWeight.SemiBold)
-                Box {
-                    OutlinedButton(
-                        onClick = { tamilVoiceExpanded = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val label = TAMIL_VOICES.firstOrNull { it.id == cfg.tamilVoice }?.displayName ?: cfg.tamilVoice
-                        Text(label)
-                    }
-                    DropdownMenu(
-                        expanded = tamilVoiceExpanded,
-                        onDismissRequest = { tamilVoiceExpanded = false }
-                    ) {
-                        TAMIL_VOICES.forEach { v ->
-                            DropdownMenuItem(
-                                text = { Text("${v.displayName} (${v.id})") },
-                                onClick = {
-                                    cfg = cfg.copy(tamilVoice = v.id)
-                                    tamilVoiceExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Text("Indian English Voice", fontWeight = FontWeight.SemiBold)
+            SectionHeader("App Appearance", "WCAG AA Light & Dark Material 3 theme")
+            GlossyCard(accentColor = p.accent) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    ENGLISH_VOICES.forEach { v ->
+                    ThemeMode.entries.forEach { mode ->
                         FilterChip(
-                            selected = cfg.englishVoice == v.id,
-                            onClick = { cfg = cfg.copy(englishVoice = v.id) },
-                            label = { Text(v.displayName) },
-                            modifier = Modifier.weight(1f)
+                            selected = uiState.themeMode == mode,
+                            onClick = { onSelectTheme(mode) },
+                            label = { Text(mode.label, maxLines = 1) },
+                            modifier = Modifier.weight(1f).testTag("theme_chip_${mode.wireValue}")
                         )
                     }
                 }
             }
         }
 
-        // Motor & Timing Sliders
-        item {
-            SectionHeader("Motor & Head-Lift Calibration", "Tune physical Pi 5 hardware timings wirelessly")
-            GlossyCard(accentColor = OrangePrimary) {
-                CalibrationSlider("Default Drive Speed", cfg.defaultDriveSpeed, 0.2f..1.0f, "%") {
-                    cfg = cfg.copy(defaultDriveSpeed = it)
+        // 2. Admin-Only Safe Power Controls (Raspberry Pi 5 microSD protection)
+        if (isAdmin) {
+            item {
+                SectionHeader("Raspberry Pi 5 Power Controls (Admin Only)", "Safely shut down or reboot before cutting battery power")
+                GlossyCard(accentColor = p.error) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { pendingPowerAction = "reboot" },
+                            modifier = Modifier.weight(1f).testTag("reboot_pi_btn")
+                        ) { Text("Safe Reboot") }
+                        GlossyButton(
+                            text = "Safe Shutdown",
+                            gradientColors = listOf(Color(0xFFDC2626), Color(0xFF991B1B)),
+                            contentColor = Color.White,
+                            onClick = { pendingPowerAction = "safe_shutdown" },
+                            modifier = Modifier.weight(1f).testTag("shutdown_pi_btn")
+                        )
+                    }
                 }
-                CalibrationSlider("Patrol Speed", cfg.patrolSpeed, 0.2f..1.0f, "%") {
-                    cfg = cfg.copy(patrolSpeed = it)
-                }
-                CalibrationSlider("Head-Lift UP Duration", cfg.headLiftUpSec, 0.5f..8.0f, "s") {
-                    cfg = cfg.copy(headLiftUpSec = it)
-                }
-                CalibrationSlider("Head-Lift DOWN Duration", cfg.headLiftDownSec, 0.5f..8.0f, "s") {
-                    cfg = cfg.copy(headLiftDownSec = it)
-                }
-                CalibrationSlider("Lab Bench Drive Time", cfg.labBenchDriveSec, 1.0f..12.0f, "s") {
-                    cfg = cfg.copy(labBenchDriveSec = it)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Camera Obstacle Avoidance", style = MaterialTheme.typography.bodyMedium)
-                    Switch(
-                        checked = cfg.obstacleAvoidanceEnabled,
-                        onCheckedChange = { cfg = cfg.copy(obstacleAvoidanceEnabled = it) }
+            }
+        } else {
+            item {
+                GlossyCard(accentColor = p.warning) {
+                    Text("Staff Read-Only Notice", fontWeight = FontWeight.Bold, color = p.warning)
+                    Text(
+                        "Hardware calibration, voice config, power controls, and Staff account management are restricted to Admin.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = p.textMuted
                     )
                 }
-                CalibrationSlider("Obstacle Backup Duration", cfg.obstacleBackupSec, 0.2f..3.0f, "s") {
-                    cfg = cfg.copy(obstacleBackupSec = it)
-                }
-                GlossyButton(
-                    text = "Apply Calibration to Robot",
-                    onClick = { onSaveConfig(cfg) },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
 
-        // Connection Settings
-        item {
-            SectionHeader("Firebase Connection")
-            GlossyCard(accentColor = EmeraldOk) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Offline Demo Mode", fontWeight = FontWeight.SemiBold)
-                    Switch(checked = demoMode, onCheckedChange = { demoMode = it })
+        // 3. Admin-Only Voice & Hardware Calibration
+        if (isAdmin) {
+            item {
+                SectionHeader("Bilingual Voice & AI Research", "Applied live to Pi 5 /robot/config")
+                GlossyCard(accentColor = p.accentDeep) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Enable Web Research Grounding", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                            Text("Gemini researches questions outside syllabus", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                        }
+                        Switch(checked = cfg.enableResearch, onCheckedChange = { cfg = cfg.copy(enableResearch = it) })
+                    }
+
+                    Text("Tamil Neural Voice", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                    Box {
+                        OutlinedButton(onClick = { tamilVoiceExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            val label = TAMIL_VOICES.firstOrNull { it.id == cfg.tamilVoice }?.displayName ?: cfg.tamilVoice
+                            Text(label)
+                        }
+                        DropdownMenu(expanded = tamilVoiceExpanded, onDismissRequest = { tamilVoiceExpanded = false }) {
+                            TAMIL_VOICES.forEach { v ->
+                                DropdownMenuItem(
+                                    text = { Text("${v.displayName} (${v.id})") },
+                                    onClick = {
+                                        cfg = cfg.copy(tamilVoice = v.id)
+                                        tamilVoiceExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Text("Indian English Voice", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        ENGLISH_VOICES.forEach { v ->
+                            FilterChip(
+                                selected = cfg.englishVoice == v.id,
+                                onClick = { cfg = cfg.copy(englishVoice = v.id) },
+                                label = { Text(v.displayName) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
-                if (!demoMode) {
-                    OutlinedTextField(
-                        value = firebaseUrl,
-                        onValueChange = { firebaseUrl = it },
-                        label = { Text("Firebase RTDB URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = authToken,
-                        onValueChange = { authToken = it },
-                        label = { Text("Auth Token (optional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            }
+
+            item {
+                SectionHeader("Motor, Head-Lift & Chin Calibration", "Tune Pi 5 hardware timings wirelessly")
+                GlossyCard(accentColor = p.accent) {
+                    CalibrationSlider("Default Drive Speed", cfg.defaultDriveSpeed, 0.2f..1.0f, "%") { cfg = cfg.copy(defaultDriveSpeed = it) }
+                    CalibrationSlider("Patrol Speed", cfg.patrolSpeed, 0.2f..1.0f, "%") { cfg = cfg.copy(patrolSpeed = it) }
+                    CalibrationSlider("Head-Lift UP Duration", cfg.headLiftUpSec, 0.5f..8.0f, "s") { cfg = cfg.copy(headLiftUpSec = it) }
+                    CalibrationSlider("Head-Lift DOWN Duration", cfg.headLiftDownSec, 0.5f..8.0f, "s") { cfg = cfg.copy(headLiftDownSec = it) }
+                    CalibrationSlider("Chin UP Preset Angle", cfg.chinUpAngle, 10f..45f, "°") { cfg = cfg.copy(chinUpAngle = it) }
+                    CalibrationSlider("Chin DOWN Preset Angle", cfg.chinDownAngle, -45f..-10f, "°") { cfg = cfg.copy(chinDownAngle = it) }
+                    CalibrationSlider("Obstacle Backup Duration", cfg.obstacleBackupSec, 0.2f..3.0f, "s") { cfg = cfg.copy(obstacleBackupSec = it) }
                     GlossyButton(
-                        text = "Save Connection",
-                        gradientColors = listOf(OrangeLight, OrangeDeep),
-                        contentColor = Color.White,
-                        onClick = { onUpdateConnection(demoMode, firebaseUrl, authToken) },
-                        modifier = Modifier.weight(1f)
+                        text = "Apply Calibration to Robot",
+                        onClick = { onSaveConfig(cfg) },
+                        modifier = Modifier.fillMaxWidth().testTag("apply_config_btn")
                     )
-                    OutlinedButton(onClick = onSignOut, modifier = Modifier.height(48.dp)) {
-                        Text("Switch Role")
+                }
+            }
+
+            // 4. Admin-Only Staff Account Management
+            item {
+                SectionHeader("Staff Account Management (Admin Only)", "Create or enable/disable authorized Staff logins")
+                GlossyCard(accentColor = p.success) {
+                    OutlinedTextField(
+                        value = newStaffName,
+                        onValueChange = { newStaffName = it },
+                        label = { Text("Staff Full Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = newStaffEmail,
+                            onValueChange = { newStaffEmail = it },
+                            label = { Text("Staff Email") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.4f)
+                        )
+                        OutlinedTextField(
+                            value = newStaffDept,
+                            onValueChange = { newStaffDept = it },
+                            label = { Text("Dept") },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.8f)
+                        )
+                    }
+                    OutlinedTextField(
+                        value = newStaffPass,
+                        onValueChange = { newStaffPass = it },
+                        label = { Text("Initial Password (8+ chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    GlossyButton(
+                        text = "Create Staff Account",
+                        enabled = newStaffEmail.isNotBlank() && newStaffPass.length >= 8 && newStaffName.isNotBlank(),
+                        onClick = {
+                            onCreateStaff(newStaffEmail, newStaffPass, newStaffName, newStaffDept)
+                            newStaffEmail = ""
+                            newStaffPass = ""
+                            newStaffName = ""
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("create_staff_btn")
+                    )
+
+                    if (uiState.snapshot.managedUsers.isNotEmpty()) {
+                        HorizontalDivider(color = p.divider)
+                        uiState.snapshot.managedUsers.forEach { u ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${u.name} (${u.role.uppercase()})", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                                    Text("${u.email} • ${u.department}", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                                }
+                                if (u.role == "staff") {
+                                    Switch(checked = u.active, onCheckedChange = { onToggleUserActive(u) })
+                                } else {
+                                    StatusPill(if (u.active) "ACTIVE" else "OFF", p.success)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Live Logs
+        // 5. Account & Session
+        item {
+            OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
+                Text("Sign Out (${uiState.currentUser?.email?.ifBlank { uiState.currentUser.name } ?: ""})")
+            }
+        }
+
+        // 6. Live Robot Console Logs
         item { SectionHeader("Live Robot Console", "Streaming from /robot/logs") }
         items(uiState.snapshot.logs) { log ->
             val color = when (log.level.uppercase()) {
-                "ERROR" -> CrimsonAlert
-                "WARNING" -> AmberWarn
-                else -> OrangePrimary
+                "ERROR" -> p.error
+                "WARNING" -> p.warning
+                else -> p.accent
             }
             GlossyCard(accentColor = color, cornerRadius = 12.dp, contentPadding = 10.dp) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatusPill(log.level, color)
-                    StatusPill(log.mode, EmeraldOk)
+                    StatusPill(log.mode, p.success)
                 }
-                Text(log.message, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Text(log.message, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = p.textPrimary)
             }
         }
-        item { Spacer(modifier = Modifier.height(72.dp)) }
+        item { Spacer(modifier = Modifier.height(76.dp)) }
     }
 }
 
@@ -209,10 +303,15 @@ private fun CalibrationSlider(
     unit: String,
     onChange: (Float) -> Unit
 ) {
-    val display = if (unit == "%") "${(value * 100).roundToInt()}%" else String.format("%.1f%s", value, unit)
+    val p = LocalRobotPalette.current
+    val display = when (unit) {
+        "%" -> "${(value * 100).roundToInt()}%"
+        "°" -> "${value.roundToInt()}°"
+        else -> String.format("%.1f%s", value, unit)
+    }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(title, style = MaterialTheme.typography.bodyMedium)
-        Text(display, color = OrangeDeep, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+        Text(display, color = p.accent, fontWeight = FontWeight.Bold)
     }
     Slider(value = value, onValueChange = onChange, valueRange = range)
 }

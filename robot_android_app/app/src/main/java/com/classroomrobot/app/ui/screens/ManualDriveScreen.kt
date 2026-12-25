@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,7 +39,7 @@ import com.classroomrobot.app.ui.components.GlossyButton
 import com.classroomrobot.app.ui.components.GlossyCard
 import com.classroomrobot.app.ui.components.SectionHeader
 import com.classroomrobot.app.ui.components.StatusPill
-import com.classroomrobot.app.ui.theme.*
+import com.classroomrobot.app.ui.theme.LocalRobotPalette
 import com.classroomrobot.app.viewmodel.RobotUiState
 import kotlin.math.roundToInt
 
@@ -50,12 +51,15 @@ fun ManualDriveScreen(
     onSpeedChange: (Float) -> Unit,
     onHeadLift: (Boolean) -> Unit,
     onPanChange: (Float, Boolean) -> Unit,
+    onChinChange: (Float, Boolean) -> Unit,
+    onChinPreset: (String) -> Unit,
     onQuickAction: (String) -> Unit,
     onSpeak: (String) -> Unit,
     onToggleObstacleAvoidance: (Boolean) -> Unit,
     onToggleLiveCamera: (Boolean) -> Unit,
     onClearEstop: () -> Unit
 ) {
+    val p = LocalRobotPalette.current
     val status = uiState.snapshot.status
     val motors = status.motors
     val cam = uiState.snapshot.liveCamera
@@ -65,15 +69,16 @@ fun ManualDriveScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(16.dp)
+            .testTag("control_screen"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Live Camera Vision Monitor
+        // 1. Live Camera Vision + Obstacle & Ultrasonic HUD
         SectionHeader(
             title = "Live Camera Vision",
-            subtitle = "Real-time Pi Camera Module 3 view & L/C/R obstacle clearances"
+            subtitle = "Pi Camera Module 3 feed, L/C/R obstacle clearances & ultrasonic distance"
         )
-        GlossyCard(accentColor = if (cam.blocked) CrimsonAlert else OrangePrimary, contentPadding = 12.dp) {
+        GlossyCard(accentColor = if (cam.blocked) p.error else p.accent, contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -81,12 +86,18 @@ fun ManualDriveScreen(
             ) {
                 StatusPill(
                     label = if (uiState.liveCameraEnabled) "LIVE STREAM" else "PAUSED",
-                    color = if (uiState.liveCameraEnabled) EmeraldOk else AmberWarn,
+                    color = if (uiState.liveCameraEnabled) p.success else p.warning,
                     showDot = uiState.liveCameraEnabled
                 )
+                status.ultrasonicCm?.let { dist ->
+                    StatusPill(
+                        label = "US: ${dist.roundToInt()} cm",
+                        color = if (dist <= 35.0) p.error else p.accent
+                    )
+                }
                 StatusPill(
-                    label = if (cam.blocked) "BLOCKED (${cam.reason})" else "PATH CLEAR",
-                    color = if (cam.blocked) CrimsonAlert else EmeraldOk
+                    label = if (cam.blocked) "BLOCKED" else "CLEAR",
+                    color = if (cam.blocked) p.error else p.success
                 )
             }
 
@@ -101,7 +112,6 @@ fun ManualDriveScreen(
                 rightClearance = cam.rightClearance
             )
 
-            // L / C / R Obstacle Clearance Bars
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 ClearanceBar("LEFT", cam.leftClearance, Modifier.weight(1f))
                 ClearanceBar("CENTER", cam.centerClearance, Modifier.weight(1f))
@@ -112,30 +122,24 @@ fun ManualDriveScreen(
                 OutlinedButton(
                     onClick = { onToggleLiveCamera(!uiState.liveCameraEnabled) },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text(if (uiState.liveCameraEnabled) "Pause" else "Resume")
-                }
+                ) { Text(if (uiState.liveCameraEnabled) "Pause" else "Resume") }
                 OutlinedButton(
                     onClick = { onQuickAction("autofocus") },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Autofocus")
-                }
+                ) { Text("Autofocus") }
                 Button(
                     onClick = { onQuickAction("snapshot") },
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Snapshot")
-                }
+                ) { Text("Snapshot") }
             }
         }
 
         // 2. Drive Base, Quick Maneuvers & Safety Controls
         SectionHeader(
             title = "Movement & Obstacle Controls",
-            subtitle = "Hold D-pad to drive (3s watchdog) or tap quick turns"
+            subtitle = "Hold D-pad to drive (3s safety watchdog) or tap quick turns"
         )
-        GlossyCard(accentColor = OrangePrimary, contentPadding = 16.dp) {
+        GlossyCard(accentColor = p.accent, contentPadding = 16.dp) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -163,7 +167,7 @@ fun ManualDriveScreen(
                         onClick = onStopDrive,
                         modifier = Modifier
                             .size(80.dp)
-                            .border(1.dp, OrangePrimary.copy(alpha = 0.30f), RoundedCornerShape(16.dp)),
+                            .border(1.dp, p.accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -188,63 +192,37 @@ fun ManualDriveScreen(
                 )
             }
 
-            // Quick Rotation Maneuvers
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { onQuickAction("rotate_left_90") },
-                    modifier = Modifier.weight(1f)
-                ) { Text("90° Left") }
-                OutlinedButton(
-                    onClick = { onQuickAction("turn_180") },
-                    modifier = Modifier.weight(1f)
-                ) { Text("180° Turn") }
-                OutlinedButton(
-                    onClick = { onQuickAction("rotate_right_90") },
-                    modifier = Modifier.weight(1f)
-                ) { Text("90° Right") }
+                OutlinedButton(onClick = { onQuickAction("rotate_left_90") }, modifier = Modifier.weight(1f)) { Text("90° Left") }
+                OutlinedButton(onClick = { onQuickAction("turn_180") }, modifier = Modifier.weight(1f)) { Text("180° Turn") }
+                OutlinedButton(onClick = { onQuickAction("rotate_right_90") }, modifier = Modifier.weight(1f)) { Text("90° Right") }
             }
 
-            // Speed Slider
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("PWM Drive Speed", fontWeight = FontWeight.SemiBold)
-                Text("${(uiState.driveSpeed * 100).roundToInt()}%", color = OrangeDeep, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("PWM Drive Speed", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                Text("${(uiState.driveSpeed * 100).roundToInt()}%", color = p.accent, fontWeight = FontWeight.Bold)
             }
-            Slider(
-                value = uiState.driveSpeed,
-                onValueChange = onSpeedChange,
-                valueRange = 0.2f..1.0f
-            )
+            Slider(value = uiState.driveSpeed, onValueChange = onSpeedChange, valueRange = 0.2f..1.0f)
 
-            HorizontalDivider(color = DividerLight)
+            HorizontalDivider(color = p.divider)
 
-            // Camera Obstacle Avoidance Switch
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Camera Obstacle Avoidance", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Auto-backup & detour around obstacles",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("Camera Obstacle Avoidance", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                    Text("Auto-backup & detour around obstacles", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
                 }
-                Switch(
-                    checked = status.obstacleAvoidance,
-                    onCheckedChange = onToggleObstacleAvoidance
-                )
+                Switch(checked = status.obstacleAvoidance, onCheckedChange = onToggleObstacleAvoidance)
             }
 
             if (motors.estopActive) {
                 GlossyButton(
                     text = "Clear Emergency Stop & Resume",
                     icon = Icons.Default.Check,
-                    gradientColors = listOf(EmeraldOk, Color(0xFF047857)),
+                    gradientColors = listOf(p.success, Color(0xFF047857)),
                     contentColor = Color.White,
                     onClick = onClearEstop,
                     modifier = Modifier.fillMaxWidth()
@@ -252,47 +230,39 @@ fun ManualDriveScreen(
             }
         }
 
-        // 3. Timed DC Head-Lift & 180° Pan Servo Controls
+        // 3. Head-Lift, 180° Pan Servo & Chin Tilt Servo (GPIO 12)
         SectionHeader(
-            title = "Head-Lift & 180° Pan Servo",
-            subtitle = "Raise camera mast or sweep classroom view"
+            title = "Head-Lift, 180° Pan & Chin Tilt Servo",
+            subtitle = "Raise camera mast, sweep 180°, or tilt chin up/down"
         )
-        GlossyCard(accentColor = OrangeDeep, contentPadding = 16.dp) {
+        GlossyCard(accentColor = p.accentDeep, contentPadding = 16.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Head Position", fontWeight = FontWeight.SemiBold)
-                StatusPill(motors.headState, EmeraldOk, showDot = true)
+                Text("Persisted Head State", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                StatusPill(status.headState.state, p.success, showDot = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
-                    onClick = { onHeadLift(true) },
-                    modifier = Modifier.weight(1f)
-                ) {
+                Button(onClick = { onHeadLift(true) }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.KeyboardArrowUp, null)
                     Spacer(Modifier.width(4.dp))
                     Text("Lift UP")
                 }
-                OutlinedButton(
-                    onClick = { onHeadLift(false) },
-                    modifier = Modifier.weight(1f)
-                ) {
+                OutlinedButton(onClick = { onHeadLift(false) }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.KeyboardArrowDown, null)
                     Spacer(Modifier.width(4.dp))
                     Text("Lower DOWN")
                 }
             }
 
-            HorizontalDivider(color = DividerLight)
+            HorizontalDivider(color = p.divider)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Pan Servo Angle", fontWeight = FontWeight.SemiBold)
-                Text("${uiState.panAngle.roundToInt()}°", color = OrangeDeep, fontWeight = FontWeight.Bold)
+            // 180° Pan Servo
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("180° Pan Servo (GPIO 18)", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                Text("${uiState.panAngle.roundToInt()}°", color = p.accent, fontWeight = FontWeight.Bold)
             }
             Slider(
                 value = uiState.panAngle,
@@ -312,19 +282,49 @@ fun ManualDriveScreen(
             GlossyButton(
                 text = "Run Full 180° Pan Sweep",
                 icon = Icons.Default.Refresh,
-                gradientColors = listOf(OrangeLight, OrangeDeep),
-                contentColor = Color.White,
                 onClick = { onQuickAction("sweep") },
                 modifier = Modifier.fillMaxWidth()
             )
+
+            HorizontalDivider(color = p.divider)
+
+            // Chin Tilt Servo (GPIO 12)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Chin Tilt Servo (GPIO 12)", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                StatusPill("${motors.chinState} (${uiState.chinAngle.roundToInt()}°)", p.accent)
+            }
+            Slider(
+                value = uiState.chinAngle,
+                onValueChange = { onChinChange(it, false) },
+                onValueChangeFinished = { onChinChange(uiState.chinAngle, true) },
+                valueRange = -45f..45f
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = { onChinPreset("chin_up") },
+                    modifier = Modifier.weight(1f).testTag("chin_up_btn")
+                ) { Text("Chin UP") }
+                OutlinedButton(
+                    onClick = { onChinPreset("chin_center") },
+                    modifier = Modifier.weight(1f).testTag("chin_center_btn")
+                ) { Text("Center") }
+                OutlinedButton(
+                    onClick = { onChinPreset("chin_down") },
+                    modifier = Modifier.weight(1f).testTag("chin_down_btn")
+                ) { Text("Chin DOWN") }
+            }
         }
 
-        // 4. Live Voice & Classroom Announcement Control
+        // 4. Live Bilingual Voice Announcements
         SectionHeader(
             title = "Robot Voice & Announcements",
             subtitle = "Make the robot speak Tamil or English through its speaker"
         )
-        GlossyCard(accentColor = EmeraldOk) {
+        GlossyCard(accentColor = p.success) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = announcement,
@@ -338,9 +338,7 @@ fun ManualDriveScreen(
                         onSpeak(announcement)
                         announcement = ""
                     }
-                }) {
-                    Icon(Icons.AutoMirrored.Filled.Send, null)
-                }
+                }) { Icon(Icons.AutoMirrored.Filled.Send, null) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
@@ -361,7 +359,7 @@ fun ManualDriveScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(72.dp))
+        Spacer(modifier = Modifier.height(76.dp))
     }
 }
 
@@ -376,6 +374,7 @@ private fun LiveCameraViewport(
     centerClearance: Float,
     rightClearance: Float
 ) {
+    val p = LocalRobotPalette.current
     val decodedBitmap = remember(frameB64) {
         if (frameB64.isBlank()) null
         else runCatching {
@@ -390,21 +389,11 @@ private fun LiveCameraViewport(
             .fillMaxWidth()
             .height(190.dp)
             .clip(camShape)
-            .background(Color(0xFF0F172A))
-            .border(
-                1.5.dp,
-                Brush.verticalGradient(
-                    listOf(OrangePrimary.copy(alpha = 0.45f), OrangeDeep.copy(alpha = 0.25f))
-                ),
-                camShape
-            )
+            .background(Color(0xFF141312))
+            .border(1.5.dp, p.accent.copy(alpha = 0.45f), camShape)
     ) {
         if (!enabled) {
-            Text(
-                text = "Camera Stream Paused",
-                color = Color(0xFF94A3B8),
-                modifier = Modifier.align(Alignment.Center)
-            )
+            Text("Camera Stream Paused", color = Color(0xFFB8A99F), modifier = Modifier.align(Alignment.Center))
         } else if (decodedBitmap != null) {
             Image(
                 bitmap = decodedBitmap,
@@ -416,25 +405,13 @@ private fun LiveCameraViewport(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
-                val gridStep = 48f
-                var gx = 0f
-                while (gx < w) {
-                    drawLine(Color(0xFF1D283A), Offset(gx, 0f), Offset(gx, h), strokeWidth = 1f)
-                    gx += gridStep
-                }
-                var gy = 0f
-                while (gy < h) {
-                    drawLine(Color(0xFF1D283A), Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
-                    gy += gridStep
-                }
-
                 val roiTop = h * 0.45f
                 val roiH = h * 0.48f
                 val bandW = w / 3f
                 val colors = listOf(
-                    if (leftClearance < 0.55f) CrimsonAlert else EmeraldOk,
-                    if (blocked) CrimsonAlert else EmeraldOk,
-                    if (rightClearance < 0.55f) CrimsonAlert else EmeraldOk
+                    if (leftClearance < 0.55f) Color(0xFFEF4444) else Color(0xFF22C55E),
+                    if (blocked) Color(0xFFEF4444) else Color(0xFF22C55E),
+                    if (rightClearance < 0.55f) Color(0xFFEF4444) else Color(0xFF22C55E)
                 )
                 colors.forEachIndexed { idx, c ->
                     drawRect(
@@ -444,29 +421,24 @@ private fun LiveCameraViewport(
                         style = Stroke(width = 2.5f)
                     )
                 }
-
                 val cx = w / 2f + (panDeg / 90f) * (w * 0.18f)
                 val cy = h * 0.42f
-                drawCircle(OrangeLight, radius = 18f, center = Offset(cx, cy), style = Stroke(width = 2f))
-                drawLine(OrangeLight, Offset(cx - 26f, cy), Offset(cx + 26f, cy), strokeWidth = 1.5f)
-                drawLine(OrangeLight, Offset(cx, cy - 26f), Offset(cx, cy + 26f), strokeWidth = 1.5f)
+                val hudAccent = Color(0xFFFFB77C)
+                drawCircle(hudAccent, radius = 18f, center = Offset(cx, cy), style = Stroke(width = 2f))
+                drawLine(hudAccent, Offset(cx - 26f, cy), Offset(cx + 26f, cy), strokeWidth = 1.5f)
+                drawLine(hudAccent, Offset(cx, cy - 26f), Offset(cx, cy + 26f), strokeWidth = 1.5f)
             }
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
-            ) {
+            Column(modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) {
                 Text(
                     text = "PI CAM 3 • LIVE VISION (FRAME #$tick)",
-                    color = OrangeLight,
+                    color = Color(0xFFFFB77C),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "PAN ${panDeg.roundToInt()}° | 1280x720",
-                    color = Color(0xFFE2E8F0),
+                    color = Color(0xFFEDE0DB),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp
                 )
@@ -477,21 +449,19 @@ private fun LiveCameraViewport(
 
 @Composable
 private fun ClearanceBar(label: String, value: Float, modifier: Modifier = Modifier) {
+    val p = LocalRobotPalette.current
     val clamped = value.coerceIn(0f, 1f)
-    val barColor = if (clamped < 0.55f) CrimsonAlert else EmeraldOk
+    val barColor = if (clamped < 0.55f) p.error else p.success
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("${(clamped * 100).roundToInt()}%", fontSize = 10.sp, color = barColor)
+            Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
+            Text("${(clamped * 100).roundToInt()}%", fontSize = 10.sp, color = barColor, fontWeight = FontWeight.SemiBold)
         }
         LinearProgressIndicator(
             progress = { clamped },
             color = barColor,
-            trackColor = Color(0xFFE2E8F0),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(4.dp))
+            trackColor = p.progressTrack,
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp))
         )
     }
 }
@@ -504,30 +474,20 @@ private fun HoldDriveButton(
     onHoldStart: () -> Unit,
     onHoldEnd: () -> Unit
 ) {
+    val p = LocalRobotPalette.current
     val shape = RoundedCornerShape(16.dp)
     val fillBrush = if (active) {
-        Brush.verticalGradient(listOf(OrangeLight, OrangeDeep))
+        Brush.verticalGradient(listOf(p.accent, p.accentDeep))
     } else {
-        Brush.verticalGradient(listOf(Color.White, Color(0xFFFFF7ED)))
+        Brush.verticalGradient(listOf(p.cardSurface, p.cardSurfaceElevated))
     }
-    val sheenBrush = Brush.verticalGradient(
-        listOf(Color.White.copy(alpha = if (active) 0.34f else 0.70f), Color.Transparent)
-    )
-    val borderBrush = Brush.verticalGradient(
-        listOf(
-            if (active) Color.White.copy(alpha = 0.80f) else OrangePrimary.copy(alpha = 0.35f),
-            if (active) OrangeDeep else OrangePrimary.copy(alpha = 0.16f)
-        )
-    )
-
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(80.dp)
             .clip(shape)
             .background(fillBrush)
-            .background(sheenBrush)
-            .border(1.dp, borderBrush, shape)
+            .border(1.dp, if (active) p.accent else p.borderSubtle, shape)
             .pointerInput(label) {
                 detectTapGestures(
                     onPress = {
@@ -538,11 +498,8 @@ private fun HoldDriveButton(
                 )
             }
     ) {
-        val tint = if (active) Color.White else TextPrimary
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
+        val tint = if (active) p.onAccentButton else p.textPrimary
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(30.dp))
             Text(label, color = tint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
         }

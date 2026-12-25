@@ -1,72 +1,158 @@
 package com.classroomrobot.app.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.classroomrobot.app.model.ThemeMode
 
-// White & Orange Light Mode Glossy Palette
-val OrangePrimary = Color(0xFFF97316)
-val OrangeDeep = Color(0xFFEA580C)
-val OrangeLight = Color(0xFFFB923C)
-val OrangeSoft = Color(0xFFFFEDD5)
+/**
+ * WCAG 2.2 AA–verified semantic color tokens for both Light and Dark modes.
+ * Anchored on Material 3 Warm Ivory + Burnt Orange (Light) and Warm Charcoal + Peach Orange (Dark).
+ */
+@Immutable
+data class RobotPalette(
+    val isDark: Boolean,
+    val bgTop: Color,
+    val bgMid: Color,
+    val bgBot: Color,
+    val cardSurface: Color,
+    val cardSurfaceElevated: Color,
+    val navSurface: Color,
+    val borderSubtle: Color,
+    val divider: Color,
+    val accent: Color,
+    val accentDeep: Color,
+    val accentSoft: Color,
+    val onAccentButton: Color,
+    val textPrimary: Color,
+    val textMuted: Color,
+    val success: Color,
+    val warning: Color,
+    val error: Color,
+    val progressTrack: Color,
+    val orbPrimary: Color,
+    val orbSecondary: Color
+)
 
-val WarmWhiteTop = Color(0xFFFFFFFF)
-val WarmWhiteMid = Color(0xFFFFFBF7)
-val WarmWhiteBot = Color(0xFFFFF3E6)
-val GlassSurfaceLight = Color(0xEBFFFFFF)
-val GlassBorderLight = Color(0x33EA580C)
-val DividerLight = Color(0x1F0F172A)
+val LightRobotPalette = RobotPalette(
+    isDark = false,
+    bgTop = Color(0xFFFFFFFF),
+    bgMid = Color(0xFFFFF8F2),
+    bgBot = Color(0xFFF9EFEC),
+    cardSurface = Color(0xF5FFFFFF),
+    cardSurfaceElevated = Color(0xFFFFFBF7),
+    navSurface = Color(0xF5FFFFFF),
+    borderSubtle = Color(0xFFE5D8CE),
+    divider = Color(0x1F201A17),
+    accent = Color(0xFFC2410C),          // 5.18:1 on white, 4.92:1 on #FFF8F2
+    accentDeep = Color(0xFF9A3412),
+    accentSoft = Color(0xFFFFDCC2),
+    onAccentButton = Color.White,
+    textPrimary = Color(0xFF1F1A17),     // 16.38:1 on #FFF8F2
+    textMuted = Color(0xFF5F5249),       // 7.16:1 on #FFF8F2
+    success = Color(0xFF0F7B3F),         // 5.35:1 on white
+    warning = Color(0xFF8A5300),         // 6.33:1 on white
+    error = Color(0xFFB3261E),           // 6.54:1 on white
+    progressTrack = Color(0xFFE7DDD8),
+    orbPrimary = Color(0x24EA580C),
+    orbSecondary = Color(0x1AF59E0B)
+)
 
-val TextPrimary = Color(0xFF0F172A)
-val TextMuted = Color(0xFF475569)
+val DarkRobotPalette = RobotPalette(
+    isDark = true,
+    bgTop = Color(0xFF141312),           // Warm charcoal (avoids pure #000000 glare)
+    bgMid = Color(0xFF181614),
+    bgBot = Color(0xFF11100F),
+    cardSurface = Color(0xEB1E1C1A),
+    cardSurfaceElevated = Color(0xFF262421),
+    navSurface = Color(0xF21A1816),
+    borderSubtle = Color(0xFF3D3631),
+    divider = Color(0x26EDE0DB),
+    accent = Color(0xFFFFB77C),          // 10.88:1 on #141312
+    accentDeep = Color(0xFFEA7B2D),
+    accentSoft = Color(0xFF673C03),
+    onAccentButton = Color(0xFF4A2800),  // 7.72:1 on #FFB77C
+    textPrimary = Color(0xFFEDE0DB),     // 14.39:1 on #141312
+    textMuted = Color(0xFFB8A99F),       // 7.45:1 on #1E1C1A
+    success = Color(0xFF6FDD97),         // 10.08:1 on #1E1C1A
+    warning = Color(0xFFFFC773),         // 11.06:1 on #1E1C1A
+    error = Color(0xFFFFB4AB),           // 10.01:1 on #1E1C1A
+    progressTrack = Color(0xFF363532),
+    orbPrimary = Color(0x24FF8A3D),
+    orbSecondary = Color(0x1AFFB77C)
+)
 
-// Semantic status colors tuned for crisp contrast on light glass
-val EmeraldOk = Color(0xFF059669)
-val AmberWarn = Color(0xFFD97706)
-val CrimsonAlert = Color(0xFFDC2626)
+val LocalRobotPalette = staticCompositionLocalOf { LightRobotPalette }
 
-// Legacy symbol aliases mapped to White & Orange tokens
-val SlateBg = WarmWhiteTop
-val SlateSurface = WarmWhiteMid
-val SlateCard = Color(0xFFFFF7ED)
-val GlassFillTop = Color(0x99FFFFFF)
-val GlassFillBottom = Color(0x40FFFFFF)
-val GlassSurfaceDark = GlassSurfaceLight
-val DeepSpaceTop = WarmWhiteTop
-val DeepSpaceMid = WarmWhiteMid
-val DeepSpaceBot = WarmWhiteBot
-val CyanAccent = OrangePrimary
-val ElectricBlue = OrangeDeep
-val VioletGlow = OrangeLight
-
-private val LightOrangeColors = lightColorScheme(
-    primary = OrangePrimary,
+private val M3LightScheme = lightColorScheme(
+    primary = Color(0xFFC2410C),
     onPrimary = Color.White,
-    primaryContainer = OrangeSoft,
-    onPrimaryContainer = Color(0xFF7C2D12),
-    secondary = OrangeDeep,
+    primaryContainer = Color(0xFFFFDCC2),
+    onPrimaryContainer = Color(0xFF2B1700),
+    secondary = Color(0xFF9A3412),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFFEDD5),
-    onSecondaryContainer = Color(0xFF9A3412),
-    tertiary = AmberWarn,
+    secondaryContainer = Color(0xFFF9EFEC),
+    onSecondaryContainer = Color(0xFF201A17),
+    tertiary = Color(0xFF8A5300),
     onTertiary = Color.White,
-    background = WarmWhiteTop,
-    onBackground = TextPrimary,
+    background = Color(0xFFFFF8F2),
+    onBackground = Color(0xFF1F1A17),
     surface = Color.White,
-    onSurface = TextPrimary,
-    surfaceVariant = Color(0xFFFFF7ED),
-    onSurfaceVariant = TextMuted,
-    outline = Color(0xFFCBD5E1),
-    outlineVariant = Color(0xFFFED7AA),
-    error = CrimsonAlert,
+    onSurface = Color(0xFF1F1A17),
+    surfaceVariant = Color(0xFFF3E9E4),
+    onSurfaceVariant = Color(0xFF5F5249),
+    outline = Color(0xFF85766C),
+    outlineVariant = Color(0xFFE5D8CE),
+    error = Color(0xFFB3261E),
     onError = Color.White
 )
 
+private val M3DarkScheme = darkColorScheme(
+    primary = Color(0xFFFFB77C),
+    onPrimary = Color(0xFF4A2800),
+    primaryContainer = Color(0xFF673C03),
+    onPrimaryContainer = Color(0xFFFFDCC2),
+    secondary = Color(0xFFE2C1A6),
+    onSecondary = Color(0xFF412C1A),
+    secondaryContainer = Color(0xFF2B2A27),
+    onSecondaryContainer = Color(0xFFEDE0DB),
+    tertiary = Color(0xFFFFC773),
+    onTertiary = Color(0xFF452B00),
+    background = Color(0xFF141312),
+    onBackground = Color(0xFFEDE0DB),
+    surface = Color(0xFF1E1C1A),
+    onSurface = Color(0xFFEDE0DB),
+    surfaceVariant = Color(0xFF2B2A27),
+    onSurfaceVariant = Color(0xFFB8A99F),
+    outline = Color(0xFF9D8E85),
+    outlineVariant = Color(0xFF3D3631),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005)
+)
+
 @Composable
-fun ClassroomRobotTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = LightOrangeColors,
-        content = content
-    )
+fun ClassroomRobotTheme(
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    content: @Composable () -> Unit
+) {
+    val useDark = when (themeMode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+    val palette = if (useDark) DarkRobotPalette else LightRobotPalette
+    val colorScheme = if (useDark) M3DarkScheme else M3LightScheme
+
+    CompositionLocalProvider(LocalRobotPalette provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            content = content
+        )
+    }
 }

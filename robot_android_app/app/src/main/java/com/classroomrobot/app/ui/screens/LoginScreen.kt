@@ -19,40 +19,39 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.classroomrobot.app.data.ConnectionConfig
+import com.classroomrobot.app.model.ThemeMode
 import com.classroomrobot.app.model.UserRole
 import com.classroomrobot.app.ui.components.GlossyButton
 import com.classroomrobot.app.ui.components.GlossyCard
-import com.classroomrobot.app.ui.theme.CrimsonAlert
-import com.classroomrobot.app.ui.theme.DividerLight
-import com.classroomrobot.app.ui.theme.OrangeDeep
-import com.classroomrobot.app.ui.theme.OrangeLight
-import com.classroomrobot.app.ui.theme.OrangePrimary
-import com.classroomrobot.app.ui.theme.TextPrimary
+import com.classroomrobot.app.ui.theme.LocalRobotPalette
 
 @Composable
 fun LoginScreen(
     initialConnection: ConnectionConfig,
+    themeMode: ThemeMode,
+    isSigningIn: Boolean,
     loginError: String?,
+    onCycleTheme: () -> Unit,
     onClearError: () -> Unit,
     onSignIn: (
         role: UserRole,
-        userId: String,
+        email: String,
         password: String,
         demoMode: Boolean,
-        url: String,
-        token: String
+        url: String
     ) -> Unit
 ) {
-    var selectedRole by remember { mutableStateOf(UserRole.STAFF) }
-    var userId by remember { mutableStateOf("staff01") }
-    var password by remember { mutableStateOf("staff123") }
+    val p = LocalRobotPalette.current
+    var selectedRole by remember { mutableStateOf(UserRole.ADMIN) }
     var useDemoMode by remember { mutableStateOf(initialConnection.demoMode) }
+    var email by remember { mutableStateOf(if (initialConnection.demoMode) "admin@classroom-robot.app" else "sajathbw@gmail.com") }
+    var password by remember { mutableStateOf(if (initialConnection.demoMode) "Admin@123" else "") }
     var firebaseUrl by remember { mutableStateOf(initialConnection.firebaseUrl) }
-    var authToken by remember { mutableStateOf(initialConnection.authToken) }
 
     Column(
         modifier = Modifier
@@ -62,102 +61,108 @@ fun LoginScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Glossy Circular Glass Emblem
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            OutlinedButton(
+                onClick = onCycleTheme,
+                modifier = Modifier.testTag("login_theme_btn")
+            ) {
+                Text("Theme: ${themeMode.label}")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(86.dp)
+                .size(84.dp)
                 .clip(CircleShape)
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            OrangeLight.copy(alpha = 0.28f),
-                            OrangePrimary.copy(alpha = 0.12f)
-                        )
+                        colors = listOf(p.accent.copy(alpha = 0.24f), p.accentSoft.copy(alpha = 0.45f))
                     )
                 )
                 .border(
                     1.5.dp,
-                    Brush.verticalGradient(
-                        listOf(Color.White, OrangePrimary.copy(alpha = 0.40f))
-                    ),
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.7f), p.accent.copy(alpha = 0.4f))),
                     CircleShape
                 )
         ) {
             Icon(
                 imageVector = Icons.Default.Build,
                 contentDescription = null,
-                tint = OrangeDeep,
-                modifier = Modifier.size(44.dp)
+                tint = p.accent,
+                modifier = Modifier.size(42.dp)
             )
         }
+
         Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = "Classroom AI Robot",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
-            color = TextPrimary
+            color = p.textPrimary
         )
         Text(
-            text = "Staff & HOD Authorized Control Portal",
+            text = "Admin & Staff Authorized Control Portal",
             style = MaterialTheme.typography.bodyMedium,
-            color = OrangeDeep,
+            color = p.accent,
             fontWeight = FontWeight.SemiBold
         )
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        GlossyCard(
-            accentColor = OrangePrimary,
-            cornerRadius = 22.dp,
-            contentPadding = 18.dp
-        ) {
+        GlossyCard(accentColor = p.accent, cornerRadius = 22.dp, contentPadding = 18.dp) {
             Text(
-                "Select Authorized Role (Staff / HOD Only)",
+                "Select Authorized Role (Admin / Staff Only)",
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = p.textPrimary
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                FilterChip(
+                    selected = selectedRole == UserRole.ADMIN,
+                    onClick = {
+                        selectedRole = UserRole.ADMIN
+                        if (useDemoMode) {
+                            email = "admin@classroom-robot.app"
+                            password = "Admin@123"
+                        }
+                        onClearError()
+                    },
+                    label = { Text("Admin") },
+                    leadingIcon = { Icon(Icons.Default.Star, null, Modifier.size(18.dp)) },
+                    modifier = Modifier.weight(1f).testTag("role_admin_chip")
+                )
                 FilterChip(
                     selected = selectedRole == UserRole.STAFF,
                     onClick = {
                         selectedRole = UserRole.STAFF
-                        if (userId == "hod01") {
-                            userId = "staff01"
-                            password = "staff123"
+                        if (useDemoMode) {
+                            email = "staff01@classroom-robot.app"
+                            password = "Staff@123"
                         }
                         onClearError()
                     },
                     label = { Text("Staff") },
                     leadingIcon = { Icon(Icons.Default.Person, null, Modifier.size(18.dp)) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = selectedRole == UserRole.HOD,
-                    onClick = {
-                        selectedRole = UserRole.HOD
-                        if (userId == "staff01" || userId == "staff02") {
-                            userId = "hod01"
-                            password = "hod123"
-                        }
-                        onClearError()
-                    },
-                    label = { Text("HOD") },
-                    leadingIcon = { Icon(Icons.Default.Star, null, Modifier.size(18.dp)) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).testTag("role_staff_chip")
                 )
             }
 
             OutlinedTextField(
-                value = userId,
+                value = email,
                 onValueChange = {
-                    userId = it
+                    email = it
                     onClearError()
                 },
-                label = { Text(if (selectedRole == UserRole.HOD) "HOD ID" else "Staff ID") },
-                placeholder = { Text("e.g. staff01 or hod01") },
+                label = { Text(if (selectedRole == UserRole.ADMIN) "Admin Email" else "Staff Email") },
+                placeholder = { Text("name@college.edu") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().testTag("login_email_field")
             )
 
             OutlinedTextField(
@@ -169,25 +174,25 @@ fun LoginScreen(
                 label = { Text("Password") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().testTag("login_password_field")
             )
 
             if (!loginError.isNullOrBlank()) {
                 Surface(
-                    color = CrimsonAlert.copy(alpha = 0.18f),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    color = p.error.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("login_error_box")
                 ) {
                     Text(
                         text = loginError,
-                        color = CrimsonAlert,
+                        color = p.error,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
             }
 
-            HorizontalDivider(color = DividerLight)
+            HorizontalDivider(color = p.divider)
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -195,50 +200,55 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Offline Demo Mode", fontWeight = FontWeight.SemiBold)
+                    Text("Offline Demo Mode", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
                     Text(
-                        "Test robot work, booking, live cam & controls offline",
+                        "Test all robot screens & controls offline without Firebase",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = p.textMuted
                     )
                 }
-                Switch(checked = useDemoMode, onCheckedChange = { useDemoMode = it })
+                Switch(
+                    checked = useDemoMode,
+                    onCheckedChange = { checked ->
+                        useDemoMode = checked
+                        if (checked) {
+                            email = if (selectedRole == UserRole.ADMIN) "admin@classroom-robot.app" else "staff01@classroom-robot.app"
+                            password = if (selectedRole == UserRole.ADMIN) "Admin@123" else "Staff@123"
+                        } else {
+                            password = ""
+                        }
+                        onClearError()
+                    },
+                    modifier = Modifier.testTag("demo_mode_switch")
+                )
             }
 
             if (!useDemoMode) {
                 OutlinedTextField(
                     value = firebaseUrl,
                     onValueChange = { firebaseUrl = it },
-                    label = { Text("Firebase RTDB URL") },
-                    placeholder = { Text("https://your-project-default-rtdb.firebaseio.com") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = authToken,
-                    onValueChange = { authToken = it },
-                    label = { Text("Firebase Auth Token (optional)") },
+                    label = { Text("Firebase RTDB HTTPS URL") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
             GlossyButton(
-                text = "Sign In as ${selectedRole.label}",
-                onClick = {
-                    onSignIn(selectedRole, userId, password, useDemoMode, firebaseUrl, authToken)
-                },
-                enabled = (useDemoMode || firebaseUrl.isNotBlank()) && userId.isNotBlank() && password.isNotBlank(),
-                gradientColors = listOf(OrangeLight, OrangeDeep),
-                contentColor = Color.White,
+                text = if (isSigningIn) "Verifying..." else "Sign In as ${selectedRole.label}",
+                onClick = { onSignIn(selectedRole, email, password, useDemoMode, firebaseUrl) },
+                enabled = !isSigningIn && email.isNotBlank() && password.isNotBlank() && (useDemoMode || firebaseUrl.isNotBlank()),
                 icon = Icons.Default.Check,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().testTag("sign_in_btn")
             )
 
             Text(
-                text = "Demo credentials — Staff: staff01 / staff123  •  HOD: hod01 / hod123 (Students cannot access)",
+                text = if (useDemoMode) {
+                    "Demo — Admin: admin@classroom-robot.app / Admin@123 • Staff: staff01@classroom-robot.app / Staff@123"
+                } else {
+                    "Secured by Firebase Auth + RTDB Role Rules. No public student registration."
+                },
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = p.textMuted
             )
         }
     }
