@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -76,7 +77,7 @@ fun ManualDriveScreen(
         // 1. Live Camera Vision + Obstacle & Ultrasonic HUD
         SectionHeader(
             title = "Live Camera Vision",
-            subtitle = "Pi Camera Module 3 feed, L/C/R obstacle clearances & ultrasonic distance"
+            subtitle = "Pi Camera Module 3 feed, L/C/R clearances & ultrasonic sensor"
         )
         GlossyCard(accentColor = if (cam.blocked) p.error else p.accent, contentPadding = 12.dp) {
             Row(
@@ -96,7 +97,7 @@ fun ManualDriveScreen(
                     )
                 }
                 StatusPill(
-                    label = if (cam.blocked) "BLOCKED" else "CLEAR",
+                    label = if (cam.blocked) "BLOCKED" else "PATH CLEAR",
                     color = if (cam.blocked) p.error else p.success
                 )
             }
@@ -106,6 +107,7 @@ fun ManualDriveScreen(
                 enabled = uiState.liveCameraEnabled,
                 blocked = cam.blocked,
                 panDeg = motors.panAngleDeg,
+                chinDeg = motors.chinAngleDeg,
                 tick = uiState.liveCameraTick,
                 leftClearance = cam.leftClearance,
                 centerClearance = cam.centerClearance,
@@ -121,14 +123,17 @@ fun ManualDriveScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { onToggleLiveCamera(!uiState.liveCameraEnabled) },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) { Text(if (uiState.liveCameraEnabled) "Pause" else "Resume") }
                 OutlinedButton(
                     onClick = { onQuickAction("autofocus") },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) { Text("Autofocus") }
                 Button(
                     onClick = { onQuickAction("snapshot") },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) { Text("Snapshot") }
             }
@@ -165,14 +170,18 @@ fun ManualDriveScreen(
                     )
                     FilledTonalButton(
                         onClick = onStopDrive,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = p.error.copy(alpha = 0.16f),
+                            contentColor = p.error
+                        ),
                         modifier = Modifier
-                            .size(80.dp)
-                            .border(1.dp, p.accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
-                        shape = RoundedCornerShape(16.dp)
+                            .size(82.dp)
+                            .border(1.5.dp, p.error.copy(alpha = 0.40f), RoundedCornerShape(20.dp)),
+                        shape = RoundedCornerShape(20.dp)
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(Icons.Default.Close, null)
-                            Text("STOP", fontWeight = FontWeight.Bold)
+                            Text("STOP", fontWeight = FontWeight.ExtraBold)
                         }
                     }
                     HoldDriveButton(
@@ -193,14 +202,14 @@ fun ManualDriveScreen(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { onQuickAction("rotate_left_90") }, modifier = Modifier.weight(1f)) { Text("90° Left") }
-                OutlinedButton(onClick = { onQuickAction("turn_180") }, modifier = Modifier.weight(1f)) { Text("180° Turn") }
-                OutlinedButton(onClick = { onQuickAction("rotate_right_90") }, modifier = Modifier.weight(1f)) { Text("90° Right") }
+                OutlinedButton(onClick = { onQuickAction("rotate_left_90") }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("90° Left") }
+                OutlinedButton(onClick = { onQuickAction("turn_180") }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("180° Turn") }
+                OutlinedButton(onClick = { onQuickAction("rotate_right_90") }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("90° Right") }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("PWM Drive Speed", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
-                Text("${(uiState.driveSpeed * 100).roundToInt()}%", color = p.accent, fontWeight = FontWeight.Bold)
+                StatusPill("${(uiState.driveSpeed * 100).roundToInt()}%", p.accent)
             }
             Slider(value = uiState.driveSpeed, onValueChange = onSpeedChange, valueRange = 0.2f..1.0f)
 
@@ -245,12 +254,12 @@ fun ManualDriveScreen(
                 StatusPill(status.headState.state, p.success, showDot = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = { onHeadLift(true) }, modifier = Modifier.weight(1f)) {
+                Button(onClick = { onHeadLift(true) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.KeyboardArrowUp, null)
                     Spacer(Modifier.width(4.dp))
                     Text("Lift UP")
                 }
-                OutlinedButton(onClick = { onHeadLift(false) }, modifier = Modifier.weight(1f)) {
+                OutlinedButton(onClick = { onHeadLift(false) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.KeyboardArrowDown, null)
                     Spacer(Modifier.width(4.dp))
                     Text("Lower DOWN")
@@ -260,9 +269,9 @@ fun ManualDriveScreen(
             HorizontalDivider(color = p.divider)
 
             // 180° Pan Servo
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("180° Pan Servo (GPIO 18)", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
-                Text("${uiState.panAngle.roundToInt()}°", color = p.accent, fontWeight = FontWeight.Bold)
+                StatusPill("${uiState.panAngle.roundToInt()}°", p.accent)
             }
             Slider(
                 value = uiState.panAngle,
@@ -274,6 +283,7 @@ fun ManualDriveScreen(
                 listOf(-90f to "-90°", -45f to "-45°", 0f to "0°", 45f to "+45°", 90f to "+90°").forEach { (deg, txt) ->
                     OutlinedButton(
                         onClick = { onPanChange(deg, true) },
+                        shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                         modifier = Modifier.weight(1f)
                     ) { Text(txt, fontSize = 11.sp) }
@@ -306,14 +316,17 @@ fun ManualDriveScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = { onChinPreset("chin_up") },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f).testTag("chin_up_btn")
                 ) { Text("Chin UP") }
                 OutlinedButton(
                     onClick = { onChinPreset("chin_center") },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f).testTag("chin_center_btn")
                 ) { Text("Center") }
                 OutlinedButton(
                     onClick = { onChinPreset("chin_down") },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f).testTag("chin_down_btn")
                 ) { Text("Chin DOWN") }
             }
@@ -329,37 +342,46 @@ fun ManualDriveScreen(
                 OutlinedTextField(
                     value = announcement,
                     onValueChange = { announcement = it },
-                    label = { Text("Type announcement (Tamil or English)") },
+                    label = { Text("Announcement (Tamil / English)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 )
-                Button(onClick = {
-                    if (announcement.isNotBlank()) {
-                        onSpeak(announcement)
-                        announcement = ""
-                    }
-                }) { Icon(Icons.AutoMirrored.Filled.Send, null) }
+                Button(
+                    onClick = {
+                        if (announcement.isNotBlank()) {
+                            onSpeak(announcement)
+                            announcement = ""
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.height(54.dp)
+                ) { Icon(Icons.AutoMirrored.Filled.Send, null) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            ) {
+                AssistChip(
                     onClick = { onSpeak("வணக்கம் மாணவர்களே! வகுப்பு தொடங்கப் போகிறது.") },
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 6.dp)
-                ) { Text("வணக்கம்", fontSize = 12.sp) }
-                OutlinedButton(
+                    label = { Text("வணக்கம்") }
+                )
+                AssistChip(
                     onClick = { onSpeak("Attention class, taking attendance now.") },
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 6.dp)
-                ) { Text("Attendance", fontSize = 12.sp) }
-                OutlinedButton(
+                    label = { Text("Attendance") }
+                )
+                AssistChip(
                     onClick = { onSpeak("Please maintain silence in the classroom.") },
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 6.dp)
-                ) { Text("Silence", fontSize = 12.sp) }
+                    label = { Text("Silence") }
+                )
+                AssistChip(
+                    onClick = { onSpeak("Exam time is over. Please stop writing.") },
+                    label = { Text("Exam Over") }
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(76.dp))
+        Spacer(modifier = Modifier.height(80.dp))
     }
 }
 
@@ -369,6 +391,7 @@ private fun LiveCameraViewport(
     enabled: Boolean,
     blocked: Boolean,
     panDeg: Float,
+    chinDeg: Float,
     tick: Int,
     leftClearance: Float,
     centerClearance: Float,
@@ -383,11 +406,11 @@ private fun LiveCameraViewport(
         }.getOrNull()
     }
 
-    val camShape = RoundedCornerShape(12.dp)
+    val camShape = RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(190.dp)
+            .height(200.dp)
             .clip(camShape)
             .background(Color(0xFF141312))
             .border(1.5.dp, p.accent.copy(alpha = 0.45f), camShape)
@@ -415,14 +438,14 @@ private fun LiveCameraViewport(
                 )
                 colors.forEachIndexed { idx, c ->
                     drawRect(
-                        color = c.copy(alpha = 0.75f),
+                        color = c.copy(alpha = 0.72f),
                         topLeft = Offset(idx * bandW + 4f, roiTop),
                         size = Size(bandW - 8f, roiH),
                         style = Stroke(width = 2.5f)
                     )
                 }
                 val cx = w / 2f + (panDeg / 90f) * (w * 0.18f)
-                val cy = h * 0.42f
+                val cy = h * 0.42f - (chinDeg / 45f) * (h * 0.12f)
                 val hudAccent = Color(0xFFFFB77C)
                 drawCircle(hudAccent, radius = 18f, center = Offset(cx, cy), style = Stroke(width = 2f))
                 drawLine(hudAccent, Offset(cx - 26f, cy), Offset(cx + 26f, cy), strokeWidth = 1.5f)
@@ -437,7 +460,7 @@ private fun LiveCameraViewport(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "PAN ${panDeg.roundToInt()}° | 1280x720",
+                    text = "PAN ${panDeg.roundToInt()}° | CHIN ${chinDeg.roundToInt()}° | 1280x720",
                     color = Color(0xFFEDE0DB),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp
@@ -475,7 +498,7 @@ private fun HoldDriveButton(
     onHoldEnd: () -> Unit
 ) {
     val p = LocalRobotPalette.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
     val fillBrush = if (active) {
         Brush.verticalGradient(listOf(p.accent, p.accentDeep))
     } else {
@@ -484,10 +507,10 @@ private fun HoldDriveButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(80.dp)
+            .size(82.dp)
             .clip(shape)
             .background(fillBrush)
-            .border(1.dp, if (active) p.accent else p.borderSubtle, shape)
+            .border(1.5.dp, if (active) p.accent else p.borderSubtle, shape)
             .pointerInput(label) {
                 detectTapGestures(
                     onPress = {

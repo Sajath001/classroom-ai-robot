@@ -2,6 +2,7 @@ package com.classroomrobot.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -9,6 +10,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.classroomrobot.app.model.ThemeMode
 
 /**
@@ -45,9 +49,9 @@ val LightRobotPalette = RobotPalette(
     bgTop = Color(0xFFFFFFFF),
     bgMid = Color(0xFFFFF8F2),
     bgBot = Color(0xFFF9EFEC),
-    cardSurface = Color(0xF5FFFFFF),
+    cardSurface = Color(0xFAFFFFFF),
     cardSurfaceElevated = Color(0xFFFFFBF7),
-    navSurface = Color(0xF5FFFFFF),
+    navSurface = Color(0xFAFFFFFF),
     borderSubtle = Color(0xFFE5D8CE),
     divider = Color(0x1F201A17),
     accent = Color(0xFFC2410C),          // 5.18:1 on white, 4.92:1 on #FFF8F2
@@ -60,8 +64,8 @@ val LightRobotPalette = RobotPalette(
     warning = Color(0xFF8A5300),         // 6.33:1 on white
     error = Color(0xFFB3261E),           // 6.54:1 on white
     progressTrack = Color(0xFFE7DDD8),
-    orbPrimary = Color(0x24EA580C),
-    orbSecondary = Color(0x1AF59E0B)
+    orbPrimary = Color(0x22EA580C),
+    orbSecondary = Color(0x16F59E0B)
 )
 
 val DarkRobotPalette = RobotPalette(
@@ -69,9 +73,9 @@ val DarkRobotPalette = RobotPalette(
     bgTop = Color(0xFF141312),           // Warm charcoal (avoids pure #000000 glare)
     bgMid = Color(0xFF181614),
     bgBot = Color(0xFF11100F),
-    cardSurface = Color(0xEB1E1C1A),
+    cardSurface = Color(0xF21E1C1A),
     cardSurfaceElevated = Color(0xFF262421),
-    navSurface = Color(0xF21A1816),
+    navSurface = Color(0xF51A1816),
     borderSubtle = Color(0xFF3D3631),
     divider = Color(0x26EDE0DB),
     accent = Color(0xFFFFB77C),          // 10.88:1 on #141312
@@ -84,11 +88,59 @@ val DarkRobotPalette = RobotPalette(
     warning = Color(0xFFFFC773),         // 11.06:1 on #1E1C1A
     error = Color(0xFFFFB4AB),           // 10.01:1 on #1E1C1A
     progressTrack = Color(0xFF363532),
-    orbPrimary = Color(0x24FF8A3D),
-    orbSecondary = Color(0x1AFFB77C)
+    orbPrimary = Color(0x22FF8A3D),
+    orbSecondary = Color(0x16FFB77C)
 )
 
 val LocalRobotPalette = staticCompositionLocalOf { LightRobotPalette }
+
+private val RobotTypography = Typography(
+    headlineMedium = TextStyle(
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.5).sp
+    ),
+    titleLarge = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.25).sp
+    ),
+    titleMedium = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp
+    ),
+    titleSmall = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodyMedium = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodySmall = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelMedium = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.3.sp
+    ),
+    labelSmall = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.25.sp
+    )
+)
 
 private val M3LightScheme = lightColorScheme(
     primary = Color(0xFFC2410C),
@@ -152,6 +204,7 @@ fun ClassroomRobotTheme(
     CompositionLocalProvider(LocalRobotPalette provides palette) {
         MaterialTheme(
             colorScheme = colorScheme,
+            typography = RobotTypography,
             content = content
         )
     }

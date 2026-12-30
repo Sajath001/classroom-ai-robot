@@ -22,12 +22,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.classroomrobot.app.data.ConnectionConfig
 import com.classroomrobot.app.model.ThemeMode
 import com.classroomrobot.app.model.UserRole
 import com.classroomrobot.app.ui.components.GlossyButton
 import com.classroomrobot.app.ui.components.GlossyCard
+import com.classroomrobot.app.ui.components.StatusPill
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
 
 @Composable
@@ -51,43 +53,48 @@ fun LoginScreen(
     var useDemoMode by remember { mutableStateOf(initialConnection.demoMode) }
     var email by remember { mutableStateOf(if (initialConnection.demoMode) "admin@classroom-robot.app" else "sajathbw@gmail.com") }
     var password by remember { mutableStateOf(if (initialConnection.demoMode) "Admin@123" else "") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var firebaseUrl by remember { mutableStateOf(initialConnection.firebaseUrl) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            StatusPill(label = "AES-256 • RBAC", color = p.success, showDot = true)
             OutlinedButton(
                 onClick = onCycleTheme,
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 modifier = Modifier.testTag("login_theme_btn")
             ) {
-                Text("Theme: ${themeMode.label}")
+                Text("Theme: ${themeMode.label}", style = MaterialTheme.typography.labelMedium)
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(84.dp)
+                .size(92.dp)
                 .clip(CircleShape)
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(p.accent.copy(alpha = 0.24f), p.accentSoft.copy(alpha = 0.45f))
+                        colors = listOf(p.accent.copy(alpha = 0.28f), p.accentSoft.copy(alpha = 0.50f))
                     )
                 )
                 .border(
-                    1.5.dp,
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.7f), p.accent.copy(alpha = 0.4f))),
+                    2.dp,
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.75f), p.accent.copy(alpha = 0.45f))),
                     CircleShape
                 )
         ) {
@@ -95,7 +102,7 @@ fun LoginScreen(
                 imageVector = Icons.Default.Build,
                 contentDescription = null,
                 tint = p.accent,
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(44.dp)
             )
         }
 
@@ -103,7 +110,6 @@ fun LoginScreen(
         Text(
             text = "Classroom AI Robot",
             style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
             color = p.textPrimary
         )
         Text(
@@ -113,11 +119,11 @@ fun LoginScreen(
             fontWeight = FontWeight.SemiBold
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
-        GlossyCard(accentColor = p.accent, cornerRadius = 22.dp, contentPadding = 18.dp) {
+        GlossyCard(accentColor = p.accent, cornerRadius = 24.dp, contentPadding = 20.dp) {
             Text(
-                "Select Authorized Role (Admin / Staff Only)",
+                "Authorized Role (Admin / Staff Only)",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = p.textPrimary
@@ -153,6 +159,16 @@ fun LoginScreen(
                 )
             }
 
+            Text(
+                text = if (selectedRole == UserRole.ADMIN) {
+                    "Full control: Robot modes, calibration, Pi 5 power, and Staff accounts."
+                } else {
+                    "Classroom control: Robot modes, bookings, Face ID scan, and Attendance."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = p.textMuted
+            )
+
             OutlinedTextField(
                 value = email,
                 onValueChange = {
@@ -162,6 +178,7 @@ fun LoginScreen(
                 label = { Text(if (selectedRole == UserRole.ADMIN) "Admin Email" else "Staff Email") },
                 placeholder = { Text("name@college.edu") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().testTag("login_email_field")
             )
 
@@ -172,22 +189,33 @@ fun LoginScreen(
                     onClearError()
                 },
                 label = { Text("Password") },
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Text(
+                            if (passwordVisible) "Hide" else "Show",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = p.accent
+                        )
+                    }
+                },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().testTag("login_password_field")
             )
 
             if (!loginError.isNullOrBlank()) {
                 Surface(
-                    color = p.error.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(10.dp),
+                    color = p.error.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().testTag("login_error_box")
                 ) {
                     Text(
                         text = loginError,
                         color = p.error,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(10.dp)
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(12.dp)
                     )
                 }
             }
@@ -202,7 +230,7 @@ fun LoginScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Offline Demo Mode", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
                     Text(
-                        "Test all robot screens & controls offline without Firebase",
+                        "Preview all 6 screens & controls offline",
                         style = MaterialTheme.typography.bodySmall,
                         color = p.textMuted
                     )
@@ -229,14 +257,16 @@ fun LoginScreen(
                     onValueChange = { firebaseUrl = it },
                     label = { Text("Firebase RTDB HTTPS URL") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
             GlossyButton(
-                text = if (isSigningIn) "Verifying..." else "Sign In as ${selectedRole.label}",
+                text = if (isSigningIn) "Authenticating..." else "Sign In as ${selectedRole.label}",
                 onClick = { onSignIn(selectedRole, email, password, useDemoMode, firebaseUrl) },
-                enabled = !isSigningIn && email.isNotBlank() && password.isNotBlank() && (useDemoMode || firebaseUrl.isNotBlank()),
+                enabled = email.isNotBlank() && password.isNotBlank() && (useDemoMode || firebaseUrl.isNotBlank()),
+                loading = isSigningIn,
                 icon = Icons.Default.Check,
                 modifier = Modifier.fillMaxWidth().testTag("sign_in_btn")
             )
@@ -245,7 +275,7 @@ fun LoginScreen(
                 text = if (useDemoMode) {
                     "Demo — Admin: admin@classroom-robot.app / Admin@123 • Staff: staff01@classroom-robot.app / Staff@123"
                 } else {
-                    "Secured by Firebase Auth + RTDB Role Rules. No public student registration."
+                    "Protected by Firebase Auth + Server RBAC Rules. Students cannot access."
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = p.textMuted

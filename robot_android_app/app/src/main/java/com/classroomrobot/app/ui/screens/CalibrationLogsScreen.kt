@@ -3,6 +3,7 @@ package com.classroomrobot.app.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,15 +38,19 @@ fun CalibrationLogsScreen(
     val isAdmin = uiState.userRole == UserRole.ADMIN
     var cfg by remember(uiState.config) { mutableStateOf(uiState.config) }
     var tamilVoiceExpanded by remember { mutableStateOf(false) }
+    var logFilter by remember { mutableStateOf("ALL") }
 
-    // Admin staff-creation inputs
     var newStaffEmail by remember { mutableStateOf("") }
     var newStaffPass by remember { mutableStateOf("") }
     var newStaffName by remember { mutableStateOf("") }
     var newStaffDept by remember { mutableStateOf("ECE") }
 
-    // Confirmation dialog for Safe Shutdown / Reboot
     var pendingPowerAction by remember { mutableStateOf<String?>(null) }
+
+    val filteredLogs = remember(uiState.snapshot.logs, logFilter) {
+        if (logFilter == "ALL") uiState.snapshot.logs
+        else uiState.snapshot.logs.filter { it.level.equals(logFilter, ignoreCase = true) }
+    }
 
     pendingPowerAction?.let { action ->
         AlertDialog(
@@ -81,7 +86,7 @@ fun CalibrationLogsScreen(
     ) {
         // 1. Appearance (Light / Dark / System Mode)
         item {
-            SectionHeader("App Appearance", "WCAG AA Light & Dark Material 3 theme")
+            SectionHeader("App Appearance", "WCAG 2.2 AA Light & Dark Material 3 theme")
             GlossyCard(accentColor = p.accent) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     ThemeMode.entries.forEach { mode ->
@@ -96,7 +101,7 @@ fun CalibrationLogsScreen(
             }
         }
 
-        // 2. Admin-Only Safe Power Controls (Raspberry Pi 5 microSD protection)
+        // 2. Admin-Only Safe Power Controls
         if (isAdmin) {
             item {
                 SectionHeader("Raspberry Pi 5 Power Controls (Admin Only)", "Safely shut down or reboot before cutting battery power")
@@ -104,7 +109,8 @@ fun CalibrationLogsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = { pendingPowerAction = "reboot" },
-                            modifier = Modifier.weight(1f).testTag("reboot_pi_btn")
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f).height(50.dp).testTag("reboot_pi_btn")
                         ) { Text("Safe Reboot") }
                         GlossyButton(
                             text = "Safe Shutdown",
@@ -148,7 +154,11 @@ fun CalibrationLogsScreen(
 
                     Text("Tamil Neural Voice", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
                     Box {
-                        OutlinedButton(onClick = { tamilVoiceExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { tamilVoiceExpanded = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             val label = TAMIL_VOICES.firstOrNull { it.id == cfg.tamilVoice }?.displayName ?: cfg.tamilVoice
                             Text(label)
                         }
@@ -206,6 +216,7 @@ fun CalibrationLogsScreen(
                         onValueChange = { newStaffName = it },
                         label = { Text("Staff Full Name") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -214,6 +225,7 @@ fun CalibrationLogsScreen(
                             onValueChange = { newStaffEmail = it },
                             label = { Text("Staff Email") },
                             singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1.4f)
                         )
                         OutlinedTextField(
@@ -221,6 +233,7 @@ fun CalibrationLogsScreen(
                             onValueChange = { newStaffDept = it },
                             label = { Text("Dept") },
                             singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(0.8f)
                         )
                     }
@@ -230,6 +243,7 @@ fun CalibrationLogsScreen(
                         label = { Text("Initial Password (8+ chars)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     GlossyButton(
@@ -270,20 +284,36 @@ fun CalibrationLogsScreen(
 
         // 5. Account & Session
         item {
-            OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onSignOut,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
                 Text("Sign Out (${uiState.currentUser?.email?.ifBlank { uiState.currentUser.name } ?: ""})")
             }
         }
 
-        // 6. Live Robot Console Logs
-        item { SectionHeader("Live Robot Console", "Streaming from /robot/logs") }
-        items(uiState.snapshot.logs) { log ->
+        // 6. Live Robot Console Logs with Level Filter
+        item {
+            SectionHeader("Live Robot Console", "Streaming from /robot/logs")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("ALL", "INFO", "WARNING", "ERROR").forEach { lvl ->
+                    FilterChip(
+                        selected = logFilter == lvl,
+                        onClick = { logFilter = lvl },
+                        label = { Text(lvl, maxLines = 1) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+        items(filteredLogs) { log ->
             val color = when (log.level.uppercase()) {
                 "ERROR" -> p.error
                 "WARNING" -> p.warning
                 else -> p.accent
             }
-            GlossyCard(accentColor = color, cornerRadius = 12.dp, contentPadding = 10.dp) {
+            GlossyCard(accentColor = color, cornerRadius = 14.dp, contentPadding = 12.dp) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatusPill(log.level, color)
                     StatusPill(log.mode, p.success)
@@ -291,7 +321,7 @@ fun CalibrationLogsScreen(
                 Text(log.message, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = p.textPrimary)
             }
         }
-        item { Spacer(modifier = Modifier.height(76.dp)) }
+        item { Spacer(modifier = Modifier.height(80.dp)) }
     }
 }
 
@@ -309,9 +339,13 @@ private fun CalibrationSlider(
         "°" -> "${value.roundToInt()}°"
         else -> String.format("%.1f%s", value, unit)
     }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(title, style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
-        Text(display, color = p.accent, fontWeight = FontWeight.Bold)
+        StatusPill(display, p.accent)
     }
     Slider(value = value, onValueChange = onChange, valueRange = range)
 }

@@ -95,7 +95,8 @@ class AllPagesUiTest {
         }
 
         composeRule.onNodeWithTag("current_location_text").assertTextContains("1st Year", substring = true)
-        composeRule.onNodeWithTag("loc_chip_2nd Year").performScrollTo().performClick()
+        composeRule.onNodeWithTag("home_screen").performScrollToNode(hasTestTag("loc_chip_2nd Year"))
+        composeRule.onNodeWithTag("loc_chip_2nd Year").performClick()
         assertEquals("2nd Year", selectedLoc)
         composeRule.onNodeWithTag("home_screen").performScrollToNode(hasText("1. Autonomous Tutor"))
         composeRule.onNodeWithText("1. Autonomous Tutor").assertIsDisplayed()

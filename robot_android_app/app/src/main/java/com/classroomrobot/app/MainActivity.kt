@@ -5,19 +5,25 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.classroomrobot.app.model.RobotMode
@@ -71,6 +77,7 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
     val p = LocalRobotPalette.current
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
+    val alertCount = uiState.snapshot.notifications.size + uiState.snapshot.alerts.size
 
     LaunchedEffect(uiState.toastMessage) {
         uiState.toastMessage?.let { msg ->
@@ -112,14 +119,33 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                         ),
                         title = {
                             Column {
-                                Text("Classroom AI Robot", fontWeight = FontWeight.Bold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(if (uiState.snapshot.status.online) p.success else p.error)
+                                    )
+                                    Text(
+                                        "Classroom AI Robot",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 val userLine = uiState.currentUser?.let {
-                                    "${it.name} • ${it.role.label} (${it.department})"
+                                    "${it.name} • ${it.role.label} • ${uiState.snapshot.status.currentLocation}"
                                 } ?: uiState.userRole.label
                                 Text(
                                     userLine,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = p.textMuted
+                                    color = p.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         },
@@ -135,7 +161,7 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                                         ThemeMode.SYSTEM -> "Auto"
                                     },
                                     color = p.accent,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                             IconButton(onClick = { vm.refreshNow() }) {
@@ -160,9 +186,14 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .testTag("estop_fab")
-                        .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(16.dp)),
+                        .border(1.5.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
                     icon = { Icon(Icons.Default.Warning, contentDescription = "Emergency Stop") },
-                    text = { Text("E-STOP", fontWeight = FontWeight.Bold) }
+                    text = {
+                        Text(
+                            if (uiState.snapshot.status.motors.estopActive) "E-STOPPED" else "E-STOP",
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 )
             },
             bottomBar = {
@@ -181,7 +212,24 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                                 selected = selectedTab == tab,
                                 onClick = { selectedTab = tab },
                                 modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
-                                icon = { Icon(icon, contentDescription = tab.label) },
+                                icon = {
+                                    if (tab == AppTab.LAB && alertCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(
+                                                    containerColor = Color(0xFFDC2626),
+                                                    contentColor = Color.White
+                                                ) {
+                                                    Text(if (alertCount > 9) "9+" else "$alertCount")
+                                                }
+                                            }
+                                        ) {
+                                            Icon(icon, contentDescription = tab.label)
+                                        }
+                                    } else {
+                                        Icon(icon, contentDescription = tab.label)
+                                    }
+                                },
                                 label = { Text(tab.label, maxLines = 1) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = p.accent,
@@ -198,12 +246,13 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
         ) { padding ->
             Column(modifier = Modifier.padding(padding).fillMaxSize()) {
                 uiState.errorMessage?.let { err ->
-                    Surface(color = p.error.copy(alpha = 0.16f), modifier = Modifier.fillMaxWidth()) {
+                    Surface(color = p.error.copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "Sync warning: $err",
                             color = p.error,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
@@ -231,51 +280,53 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                     )
                 }
 
-                when (selectedTab) {
-                    AppTab.HOME -> ControlHomeScreen(
-                        uiState = uiState,
-                        onTriggerMode = vm::triggerMode,
-                        onSelectLocation = vm::setClassroomLocation,
-                        onSelectLanguage = vm::setLanguageMode,
-                        onBookClass = vm::bookRobotForClass,
-                        onStartBooking = vm::startBookedClass,
-                        onCompleteBooking = vm::completeBooking,
-                        onCancelBooking = vm::cancelBooking
-                    )
-                    AppTab.DRIVE -> ManualDriveScreen(
-                        uiState = uiState,
-                        onStartDrive = vm::startManualDrive,
-                        onStopDrive = vm::stopManualDrive,
-                        onSpeedChange = vm::setDriveSpeed,
-                        onHeadLift = vm::sendHeadLift,
-                        onPanChange = vm::setPanAngle,
-                        onChinChange = vm::setChinAngle,
-                        onChinPreset = vm::sendChinPreset,
-                        onQuickAction = vm::sendQuickAction,
-                        onSpeak = vm::speakAnnouncement,
-                        onToggleObstacleAvoidance = vm::toggleObstacleAvoidance,
-                        onToggleLiveCamera = vm::toggleLiveCamera,
-                        onClearEstop = vm::clearEmergencyStop
-                    )
-                    AppTab.CLASSROOM -> ClassroomHubScreen(
-                        uiState = uiState,
-                        onEnrollStudent = vm::enrollStudentFaceId,
-                        onUploadSyllabus = vm::uploadSyllabus,
-                        onDateChange = vm::setAttendanceDate,
-                        onAskQuestion = vm::sendStudentQuestion,
-                        onBuildDailyCsv = vm::buildAttendanceCsv,
-                        onBuildMonthlyCsv = vm::buildMonthlySummaryCsv
-                    )
-                    AppTab.LAB -> LabSecurityScreen(uiState = uiState)
-                    AppTab.SETTINGS -> CalibrationLogsScreen(
-                        uiState = uiState,
-                        onSaveConfig = vm::saveConfig,
-                        onPowerAction = vm::sendQuickAction,
-                        onCreateStaff = vm::createStaffAccount,
-                        onToggleUserActive = vm::toggleUserActive,
-                        onSelectTheme = vm::setThemeMode,
-                        onSignOut = vm::signOut
-                    )
+                Crossfade(targetState = selectedTab, label = "tab_crossfade") { tab ->
+                    when (tab) {
+                        AppTab.HOME -> ControlHomeScreen(
+                            uiState = uiState,
+                            onTriggerMode = vm::triggerMode,
+                            onSelectLocation = vm::setClassroomLocation,
+                            onSelectLanguage = vm::setLanguageMode,
+                            onBookClass = vm::bookRobotForClass,
+                            onStartBooking = vm::startBookedClass,
+                            onCompleteBooking = vm::completeBooking,
+                            onCancelBooking = vm::cancelBooking
+                        )
+                        AppTab.DRIVE -> ManualDriveScreen(
+                            uiState = uiState,
+                            onStartDrive = vm::startManualDrive,
+                            onStopDrive = vm::stopManualDrive,
+                            onSpeedChange = vm::setDriveSpeed,
+                            onHeadLift = vm::sendHeadLift,
+                            onPanChange = vm::setPanAngle,
+                            onChinChange = vm::setChinAngle,
+                            onChinPreset = vm::sendChinPreset,
+                            onQuickAction = vm::sendQuickAction,
+                            onSpeak = vm::speakAnnouncement,
+                            onToggleObstacleAvoidance = vm::toggleObstacleAvoidance,
+                            onToggleLiveCamera = vm::toggleLiveCamera,
+                            onClearEstop = vm::clearEmergencyStop
+                        )
+                        AppTab.CLASSROOM -> ClassroomHubScreen(
+                            uiState = uiState,
+                            onEnrollStudent = vm::enrollStudentFaceId,
+                            onUploadSyllabus = vm::uploadSyllabus,
+                            onDateChange = vm::setAttendanceDate,
+                            onAskQuestion = vm::sendStudentQuestion,
+                            onBuildDailyCsv = vm::buildAttendanceCsv,
+                            onBuildMonthlyCsv = vm::buildMonthlySummaryCsv
+                        )
+                        AppTab.LAB -> LabSecurityScreen(uiState = uiState)
+                        AppTab.SETTINGS -> CalibrationLogsScreen(
+                            uiState = uiState,
+                            onSaveConfig = vm::saveConfig,
+                            onPowerAction = vm::sendQuickAction,
+                            onCreateStaff = vm::createStaffAccount,
+                            onToggleUserActive = vm::toggleUserActive,
+                            onSelectTheme = vm::setThemeMode,
+                            onSignOut = vm::signOut
+                        )
+                    }
                 }
             }
         }

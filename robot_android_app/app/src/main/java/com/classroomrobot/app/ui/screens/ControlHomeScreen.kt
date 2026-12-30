@@ -18,10 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.classroomrobot.app.model.*
-import com.classroomrobot.app.ui.components.GlossyButton
-import com.classroomrobot.app.ui.components.GlossyCard
-import com.classroomrobot.app.ui.components.SectionHeader
-import com.classroomrobot.app.ui.components.StatusPill
+import com.classroomrobot.app.ui.components.*
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
 import com.classroomrobot.app.viewmodel.RobotUiState
 import kotlin.math.roundToInt
@@ -50,6 +47,8 @@ fun ControlHomeScreen(
     var timeSlotInput by remember { mutableStateOf("10:30 - 11:20") }
     var bookingMode by remember { mutableStateOf(RobotMode.TUTOR) }
 
+    val quickSlots = listOf("09:30 - 10:20", "10:30 - 11:20", "11:30 - 12:20", "02:00 - 03:00")
+
     val launchableModes = listOf(
         Triple(RobotMode.TUTOR, Icons.Default.Info, p.accent),
         Triple(RobotMode.ATTENDANCE, Icons.Default.Face, p.success),
@@ -61,9 +60,9 @@ fun ControlHomeScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("home_screen"),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Live Robot Status, Current Location & Pi 5 Health Card
+        // 1. Hero Telemetry & Pi 5 Health Card
         item {
             val availabilityLabel = when {
                 status.motors.estopActive -> "E-STOP LOCKED"
@@ -102,8 +101,7 @@ fun ControlHomeScreen(
 
                 Text(
                     text = "Location: ${status.currentLocation}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge,
                     color = p.textPrimary,
                     modifier = Modifier.testTag("current_location_text")
                 )
@@ -111,17 +109,17 @@ fun ControlHomeScreen(
                 if (activeBooking != null) {
                     Surface(
                         color = p.warning.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "${activeBooking.className} • ${activeBooking.subject}",
+                                text = "Active Class: ${activeBooking.className} • ${activeBooking.subject}",
                                 fontWeight = FontWeight.Bold,
                                 color = p.warning
                             )
                             Text(
-                                text = "Staff: ${activeBooking.staffName} (${activeBooking.department}) • ${activeBooking.timeSlot}",
+                                text = "${activeBooking.staffName} (${activeBooking.department}) • ${activeBooking.timeSlot}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = p.textPrimary
                             )
@@ -129,32 +127,44 @@ fun ControlHomeScreen(
                     }
                 }
 
-                // Pi 5 Health & 12V Battery Telemetry Strip
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    MetricTile("Mode", status.state)
-                    MetricTile(
-                        "CPU",
-                        if (status.system.cpuTempC > 0) "${status.system.cpuTempC.roundToInt()}°C" else "--",
-                        valueColor = if (status.system.overheating) p.error else p.textPrimary
+                // 2x2 KPI Telemetry Grid
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    KpiMetricTile(
+                        label = "Active Mode",
+                        value = status.state,
+                        accent = p.accent,
+                        sublabel = "Head ${status.headState.state}",
+                        modifier = Modifier.weight(1f)
                     )
-                    MetricTile(
-                        "Battery",
-                        status.battery.batteryPct?.let { "${it.roundToInt()}%" } ?: "--",
-                        valueColor = if (status.battery.lowBattery) p.error else p.success
+                    KpiMetricTile(
+                        label = "Pi 5 CPU",
+                        value = if (status.system.cpuTempC > 0) "${status.system.cpuTempC.roundToInt()}°C" else "--",
+                        accent = if (status.system.overheating) p.error else p.success,
+                        sublabel = "RAM ${status.system.ramPct.roundToInt()}%",
+                        modifier = Modifier.weight(1f)
                     )
-                    MetricTile(
-                        "Wi-Fi",
-                        status.system.wifiSignalPct?.let { "$it%" } ?: "--"
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    KpiMetricTile(
+                        label = "12V Battery",
+                        value = status.battery.batteryPct?.let { "${it.roundToInt()}%" } ?: "--",
+                        accent = if (status.battery.lowBattery) p.error else p.success,
+                        sublabel = status.battery.voltage?.let { "${it}V" } ?: "Not connected",
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiMetricTile(
+                        label = "Wi-Fi Signal",
+                        value = status.system.wifiSignalPct?.let { "$it%" } ?: "--",
+                        accent = p.accentDeep,
+                        sublabel = status.system.wifiRssiDbm?.let { "$it dBm" } ?: "Cloud Sync",
+                        modifier = Modifier.weight(1f)
                     )
                 }
 
                 if (ack.mode.isNotBlank()) {
                     Text(
                         text = "Last ACK: ${ack.mode} (${ack.status})",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = p.textMuted
                     )
                 }
@@ -165,7 +175,7 @@ fun ControlHomeScreen(
         item {
             SectionHeader(
                 title = "Robot Classroom Location",
-                subtitle = "Sets /robot/location & filters class-wise attendance"
+                subtitle = "Updates /robot/location & filters class-wise attendance"
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -187,7 +197,7 @@ fun ControlHomeScreen(
         item {
             SectionHeader(
                 title = "Book Robot for Class",
-                subtitle = "Reserve the robot so other staff see it marked as BOOKED"
+                subtitle = "Reserve a slot so other staff see it marked BOOKED"
             )
             GlossyCard(accentColor = p.accent) {
                 OutlinedTextField(
@@ -195,6 +205,7 @@ fun ControlHomeScreen(
                     onValueChange = { classNameInput = it },
                     label = { Text("Class / Room (e.g. 2nd Year Room 102)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("booking_class_input")
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -203,6 +214,7 @@ fun ControlHomeScreen(
                         onValueChange = { subjectInput = it },
                         label = { Text("Subject / Topic") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1.3f).testTag("booking_subject_input")
                     )
                     OutlinedTextField(
@@ -210,10 +222,21 @@ fun ControlHomeScreen(
                         onValueChange = { timeSlotInput = it },
                         label = { Text("Time Slot") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f)
                     )
                 }
-
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                ) {
+                    quickSlots.forEach { slot ->
+                        AssistChip(
+                            onClick = { timeSlotInput = slot },
+                            label = { Text(slot, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     listOf(
                         RobotMode.TUTOR to "Tutor",
@@ -229,7 +252,6 @@ fun ControlHomeScreen(
                         )
                     }
                 }
-
                 GlossyButton(
                     text = "Mark Robot as Booked",
                     icon = Icons.Default.Check,
@@ -267,14 +289,10 @@ fun ControlHomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("${bk.className} • ${bk.timeSlot}", fontWeight = FontWeight.Bold, color = p.textPrimary)
-                        StatusPill(bk.status, pillColor)
+                        StatusPill(bk.status, pillColor, showDot = bk.status == "IN_PROGRESS")
                     }
                     Text("${bk.subject} (${bk.mode})", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
-                    Text(
-                        "Booked by: ${bk.staffName} (${bk.department})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = p.textMuted
-                    )
+                    Text("Booked by: ${bk.staffName} (${bk.department})", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
 
                     if (canManage && (bk.status == "BOOKED" || bk.status == "IN_PROGRESS")) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -294,12 +312,12 @@ fun ControlHomeScreen(
             }
         }
 
-        // 5. Bilingual Language Mode (Admin editable)
+        // 5. Bilingual Language Mode
         item {
             SectionHeader(
                 title = "Voice Language Mode",
                 subtitle = if (uiState.userRole == UserRole.ADMIN) "Controls Tamil / English speech & Gemini research"
-                else "Current language mode (Admin configurable)"
+                else "Active language mode (Admin configurable)"
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 LanguageMode.entries.forEach { lm ->
@@ -334,21 +352,7 @@ fun ControlHomeScreen(
             )
         }
 
-        item { Spacer(modifier = Modifier.height(76.dp)) }
-    }
-}
-
-@Composable
-private fun MetricTile(label: String, value: String, valueColor: Color? = null) {
-    val p = LocalRobotPalette.current
-    Column {
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = p.textMuted)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = valueColor ?: p.textPrimary
-        )
+        item { Spacer(modifier = Modifier.height(80.dp)) }
     }
 }
 
@@ -362,22 +366,28 @@ private fun ModeLaunchCard(
     onStop: () -> Unit
 ) {
     val p = LocalRobotPalette.current
-    GlossyCard(accentColor = if (isRunning) accent else null) {
+    GlossyCard(accentColor = if (isRunning) accent else null, contentPadding = 14.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(30.dp))
+            IconBadge(icon = icon, tint = accent, size = 44.dp)
             Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(mode.title, fontWeight = FontWeight.Bold, color = p.textPrimary)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(mode.title, fontWeight = FontWeight.Bold, color = p.textPrimary)
+                    if (isRunning) StatusPill("LIVE", accent, showDot = true)
+                }
                 Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = p.textMuted)
             }
             Spacer(modifier = Modifier.width(8.dp))
             if (isRunning) {
-                OutlinedButton(onClick = onStop) { Text("Stop") }
+                OutlinedButton(onClick = onStop, shape = RoundedCornerShape(12.dp)) { Text("Stop") }
             } else {
-                Button(onClick = onStart) { Text("Start") }
+                Button(onClick = onStart, shape = RoundedCornerShape(12.dp)) { Text("Start") }
             }
         }
     }

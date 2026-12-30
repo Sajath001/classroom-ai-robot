@@ -3,9 +3,12 @@ package com.classroomrobot.app.ui.screens
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
@@ -13,16 +16,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.classroomrobot.app.model.DEFAULT_CLASSROOM_LOCATIONS
-import com.classroomrobot.app.ui.components.Base64SnapshotImage
-import com.classroomrobot.app.ui.components.GlossyButton
-import com.classroomrobot.app.ui.components.GlossyCard
-import com.classroomrobot.app.ui.components.SectionHeader
-import com.classroomrobot.app.ui.components.StatusPill
+import com.classroomrobot.app.ui.components.*
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
 import com.classroomrobot.app.viewmodel.RobotUiState
 
@@ -50,7 +49,7 @@ fun ClassroomHubScreen(
                 Tab(
                     selected = selectedSubTab == idx,
                     onClick = { selectedSubTab = idx },
-                    text = { Text(title, maxLines = 1) },
+                    text = { Text(title, maxLines = 1, fontWeight = if (selectedSubTab == idx) FontWeight.Bold else FontWeight.Medium) },
                     modifier = Modifier.testTag("class_tab_$idx")
                 )
             }
@@ -74,8 +73,14 @@ private fun FaceIdEnrollmentSubScreen(
     var studentName by remember { mutableStateOf("") }
     var studentId by remember { mutableStateOf("") }
     var selectedYear by remember { mutableStateOf(uiState.snapshot.status.currentLocation.ifBlank { "1st Year" }) }
+    var rosterFilter by remember { mutableStateOf("All") }
     val enrollStatus = uiState.snapshot.enrollmentStatus
     val years = listOf("1st Year", "2nd Year", "3rd Year")
+
+    val filteredStudents = remember(uiState.snapshot.enrolledStudents, rosterFilter) {
+        if (rosterFilter == "All") uiState.snapshot.enrolledStudents
+        else uiState.snapshot.enrolledStudents.filter { it.classYear.equals(rosterFilter, ignoreCase = true) }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -85,14 +90,21 @@ private fun FaceIdEnrollmentSubScreen(
         item {
             SectionHeader(
                 title = "Real-Time 3-Step Face ID Enrollment",
-                subtitle = "Step 1: Blink Straight → Step 2: Turn Left → Step 3: Turn Right"
+                subtitle = "Guided live scan: Blink Straight → Turn Left → Turn Right"
             )
             GlossyCard(accentColor = p.accent) {
+                StepProgressRow(
+                    steps = listOf("Blink Straight", "Turn Left", "Turn Right"),
+                    completedSteps = enrollStatus.capturedPoses.size,
+                    activeStep = if (enrollStatus.status == "SCANNING") enrollStatus.step.coerceIn(1, 3) else 0
+                )
+
                 OutlinedTextField(
                     value = studentName,
                     onValueChange = { studentName = it },
                     label = { Text("Student Name (e.g. Owshik)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("enroll_name_input")
                 )
                 OutlinedTextField(
@@ -100,6 +112,7 @@ private fun FaceIdEnrollmentSubScreen(
                     onValueChange = { studentId = it },
                     label = { Text("Student ID (optional, e.g. STU005)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("enroll_id_input")
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -160,18 +173,42 @@ private fun FaceIdEnrollmentSubScreen(
 
         item {
             SectionHeader(
-                title = "Enrolled Students (${uiState.snapshot.enrolledStudents.size})",
-                subtitle = "Stored with multi-angle templates for accurate class-wise attendance"
+                title = "Enrolled Students (${filteredStudents.size})",
+                subtitle = "Filter by class year — used automatically during Attendance"
             )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            ) {
+                (listOf("All") + years).forEach { filter ->
+                    FilterChip(
+                        selected = rosterFilter == filter,
+                        onClick = { rosterFilter = filter },
+                        label = { Text(filter, maxLines = 1) }
+                    )
+                }
+            }
         }
 
-        items(uiState.snapshot.enrolledStudents) { stu ->
-            GlossyCard(accentColor = p.success, cornerRadius = 14.dp, contentPadding = 12.dp) {
+        if (filteredStudents.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Default.Face,
+                    title = "No Enrolled Students in $rosterFilter",
+                    subtitle = "Enter a student name above and tap Start 3-Step Camera Face Scan."
+                )
+            }
+        }
+
+        items(filteredStudents) { stu ->
+            GlossyCard(accentColor = p.success, cornerRadius = 16.dp, contentPadding = 12.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    IconBadge(icon = Icons.Default.Person, tint = p.success, size = 40.dp)
+                    Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${stu.name} (${stu.id})", fontWeight = FontWeight.Bold, color = p.textPrimary)
                         Text(
@@ -188,7 +225,7 @@ private fun FaceIdEnrollmentSubScreen(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(76.dp)) }
+        item { Spacer(modifier = Modifier.height(80.dp)) }
     }
 }
 
@@ -208,9 +245,9 @@ private fun AttendanceSubScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Rolling 1-Month Attendance % Summary Card
+        // 1. Rolling 1-Month Attendance Summary with Visual Bars
         item {
             SectionHeader(
                 title = "Rolling 1-Month Attendance Summary",
@@ -218,20 +255,55 @@ private fun AttendanceSubScreen(
                 else "Automatic 1-month retention window"
             )
             GlossyCard(accentColor = if (monthly.lowAttendanceCount > 0) p.warning else p.success) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Tracked: ${monthly.totalStudentsTracked} students", fontWeight = FontWeight.Bold, color = p.textPrimary)
-                        Text(
-                            "Below ${monthly.lowAttendanceThresholdPct.toInt()}%: ${monthly.lowAttendanceCount}",
-                            color = if (monthly.lowAttendanceCount > 0) p.error else p.success,
-                            fontWeight = FontWeight.SemiBold
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    KpiMetricTile(
+                        label = "Tracked",
+                        value = "${monthly.totalStudentsTracked}",
+                        accent = p.accent,
+                        sublabel = "Students",
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiMetricTile(
+                        label = "Below ${monthly.lowAttendanceThresholdPct.toInt()}%",
+                        value = "${monthly.lowAttendanceCount}",
+                        accent = if (monthly.lowAttendanceCount > 0) p.error else p.success,
+                        sublabel = if (monthly.lowAttendanceCount > 0) "At Risk" else "All Good",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                monthly.students.forEach { st ->
+                    val pctColor = if (st.lowAttendance) p.error else p.success
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${st.name} (${st.classYear.ifBlank { st.studentId }})",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.textPrimary
+                            )
+                            Text(
+                                "${st.attendancePct}% (${st.daysPresent}/${st.totalDays})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = pctColor
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { (st.attendancePct / 100.0).toFloat().coerceIn(0f, 1f) },
+                            color = pctColor,
+                            trackColor = p.progressTrack,
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp))
                         )
                     }
-                    OutlinedButton(onClick = {
+                }
+
+                OutlinedButton(
+                    onClick = {
                         val csv = onBuildMonthlyCsv()
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/csv"
@@ -239,33 +311,18 @@ private fun AttendanceSubScreen(
                             putExtra(Intent.EXTRA_TEXT, csv)
                         }
                         context.startActivity(Intent.createChooser(intent, "Export Monthly CSV"))
-                    }) {
-                        Icon(Icons.Default.Share, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Monthly CSV")
-                    }
-                }
-                monthly.students.forEach { st ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "${st.name} (${st.classYear.ifBlank { st.studentId }})",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = p.textPrimary
-                        )
-                        StatusPill(
-                            label = "${st.attendancePct}% (${st.daysPresent}/${st.totalDays})",
-                            color = if (st.lowAttendance) p.error else p.success
-                        )
-                    }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Share, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export Full Monthly Summary CSV")
                 }
             }
         }
 
-        // Daily Attendance Lookup
+        // 2. Daily Attendance Lookup
         item {
             SectionHeader(title = "Daily Attendance Roster", subtitle = "Filter by YYYY-MM-DD")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,9 +331,14 @@ private fun AttendanceSubScreen(
                     onValueChange = { dateInput = it },
                     label = { Text("Date (YYYY-MM-DD)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 )
-                Button(onClick = { onDateChange(dateInput.trim()) }) { Text("Load") }
+                Button(
+                    onClick = { onDateChange(dateInput.trim()) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.height(54.dp)
+                ) { Text("Load") }
             }
         }
 
@@ -294,15 +356,18 @@ private fun AttendanceSubScreen(
                             Text("Class: ${report.location}", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
                         }
                     }
-                    OutlinedButton(onClick = {
-                        val csv = onBuildDailyCsv()
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/csv"
-                            putExtra(Intent.EXTRA_SUBJECT, "Attendance_${report.date}.csv")
-                            putExtra(Intent.EXTRA_TEXT, csv)
-                        }
-                        context.startActivity(Intent.createChooser(intent, "Export Daily CSV"))
-                    }) {
+                    OutlinedButton(
+                        onClick = {
+                            val csv = onBuildDailyCsv()
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/csv"
+                                putExtra(Intent.EXTRA_SUBJECT, "Attendance_${report.date}.csv")
+                                putExtra(Intent.EXTRA_TEXT, csv)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Export Daily CSV"))
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
                         Icon(Icons.Default.Share, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Daily CSV")
@@ -311,7 +376,18 @@ private fun AttendanceSubScreen(
             }
         }
 
-        items(report.present + report.absent) { rec ->
+        val dailyRows = report.present + report.absent
+        if (dailyRows.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Default.Info,
+                    title = "No Daily Records for ${report.date}",
+                    subtitle = "Run Mode 2 (Attendance Scan) on the robot to record today's class roster."
+                )
+            }
+        }
+
+        items(dailyRows) { rec ->
             val isPresent = rec.status.equals("PRESENT", ignoreCase = true)
             GlossyCard(accentColor = if (isPresent) p.success else p.error, cornerRadius = 14.dp, contentPadding = 12.dp) {
                 Row(
@@ -333,12 +409,13 @@ private fun AttendanceSubScreen(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(76.dp)) }
+        item { Spacer(modifier = Modifier.height(80.dp)) }
     }
 }
 
 @Composable
 private fun SyllabusSubScreen(onUploadSyllabus: (String, String) -> Unit) {
+    val p = LocalRobotPalette.current
     val context = LocalContext.current
     var title by remember { mutableStateOf("EE301_Robotics") }
     var content by remember { mutableStateOf("") }
@@ -361,43 +438,44 @@ private fun SyllabusSubScreen(onUploadSyllabus: (String, String) -> Unit) {
                 title = "Upload Course Syllabus",
                 subtitle = "Gemini 2.5 Flash converts this into daily spoken lessons"
             )
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text("Course / Syllabus Title") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        item {
-            OutlinedTextField(
-                value = content,
-                onValueChange = { content = it },
-                label = { Text("Paste syllabus modules or pick a .txt/.md file") },
-                minLines = 6,
-                maxLines = 12,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/*")) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Add, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Pick File")
-                }
-                GlossyButton(
-                    text = "Send to Robot",
-                    icon = Icons.Default.Check,
-                    onClick = { onUploadSyllabus(title, content) },
-                    modifier = Modifier.weight(1f)
+            GlossyCard(accentColor = p.accent) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Course / Syllabus Title") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    label = { Text("Paste syllabus modules or pick a .txt/.md file") },
+                    minLines = 6,
+                    maxLines = 12,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/*")) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(50.dp)
+                    ) {
+                        Icon(Icons.Default.Add, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pick File")
+                    }
+                    GlossyButton(
+                        text = "Send to Robot",
+                        icon = Icons.Default.Check,
+                        onClick = { onUploadSyllabus(title, content) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
-        item { Spacer(modifier = Modifier.height(76.dp)) }
+        item { Spacer(modifier = Modifier.height(80.dp)) }
     }
 }
 
@@ -419,20 +497,37 @@ private fun QaHistorySubScreen(
                 title = "Ask in தமிழ் / English / Tanglish",
                 subtitle = "Robot analyzes & researches before replying in Tamil or English"
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = question,
-                    onValueChange = { question = it },
-                    label = { Text("Type a question (e.g. PWM என்றால் என்ன?)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+            GlossyCard(accentColor = p.accent) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = question,
+                        onValueChange = { question = it },
+                        label = { Text("Type question (e.g. PWM என்றால் என்ன?)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (question.isNotBlank()) {
+                                onAskQuestion(question)
+                                question = ""
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.height(54.dp)
+                    ) { Icon(Icons.AutoMirrored.Filled.Send, null) }
+                }
+            }
+        }
+
+        if (uiState.snapshot.qaHistory.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Default.Star,
+                    title = "No Q&A History Yet",
+                    subtitle = "Ask a question in Tamil, Tanglish, or English above to see Gemini researched answers."
                 )
-                Button(onClick = {
-                    if (question.isNotBlank()) {
-                        onAskQuestion(question)
-                        question = ""
-                    }
-                }) { Icon(Icons.AutoMirrored.Filled.Send, null) }
             }
         }
 
@@ -447,6 +542,6 @@ private fun QaHistorySubScreen(
                 Text("A: ${qa.answer}", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
             }
         }
-        item { Spacer(modifier = Modifier.height(76.dp)) }
+        item { Spacer(modifier = Modifier.height(80.dp)) }
     }
 }
