@@ -563,6 +563,94 @@ class TestClassFilteringHealthBatteryAndSummary(unittest.TestCase):
         ultra.close()
 
 
+class TestStaffReviewFaceEnrollment(unittest.TestCase):
+    """Robot waits for staff: OK saves, Reattempt re-captures, Cancel/timeout store NOTHING."""
+
+    def _make(self, tmp_path):
+        import numpy as np
+        from unittest.mock import MagicMock
+        from core import face_enrollment as fe
+
+        config.STUDENT_FACES_DIR = tmp_path
+        fe.STUDENTS_META_PATH = tmp_path / "students.json"
+        statuses: list = []
+        cloud = MagicMock()
+        cloud.upload_enrollment_status.side_effect = statuses.append
+        enroller = fe.FaceEnrollmentManager(camera=MagicMock(), audio=None, cloud=cloud)
+        frame = np.full((180, 240, 3), 90, dtype=np.uint8)
+        captures: list = []
+
+        def fake_capture(student_id, name, class_year="", timeout_per_step_sec=18.0, on_frame=None, commit=True):
+            captures.append(enroller.attempt)
+            return ({"straight": frame, "left": frame, "right": frame}, {"straight": True, "left": True, "right": True})
+
+        enroller.enroll_student_guided_3step = fake_capture  # type: ignore[method-assign]
+        return fe, enroller, statuses, captures
+
+    def test_reattempt_then_ok_saves_once(self) -> None:
+        import json
+        import tempfile
+
+        orig_dir = config.STUDENT_FACES_DIR
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fe, enroller, statuses, captures = self._make(tmp_path)
+            try:
+                def decide():
+                    return {
+                        "student_id": "STU9", "request_timestamp": 555, "attempt": enroller.attempt,
+                        "decision": "reattempt" if enroller.attempt == 1 else "accept", "timestamp": 1,
+                    }
+
+                record = enroller.enroll_with_review(
+                    "STU9", "Owshik", "1st Year", request_timestamp=555,
+                    get_decision=decide, decision_timeout_sec=5, poll_interval_sec=0.05,
+                )
+                self.assertIsNotNone(record)
+                self.assertEqual(captures, [1, 2])  # first scan rejected, second accepted
+                kinds = [s["status"] for s in statuses]
+                self.assertEqual(kinds.count("REVIEW"), 2)
+                self.assertIn("REATTEMPT", kinds)
+                self.assertEqual(kinds[-1], "COMPLETED")
+                review = next(s for s in statuses if s["status"] == "REVIEW")
+                self.assertEqual(set(review["previews"]), {"straight", "left", "right"})
+                self.assertEqual(review["request_timestamp"], 555)
+                saved = json.loads((tmp_path / "students.json").read_text(encoding="utf-8"))
+                self.assertEqual([s["id"] for s in saved["students"]], ["STU9"])
+            finally:
+                enroller.close()
+                config.STUDENT_FACES_DIR = orig_dir
+
+    def test_cancel_timeout_and_foreign_decisions_save_nothing(self) -> None:
+        import tempfile
+
+        orig_dir = config.STUDENT_FACES_DIR
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fe, enroller, statuses, _ = self._make(tmp_path)
+            try:
+                cancel = lambda: {"student_id": "S1", "request_timestamp": 7, "attempt": 1, "decision": "cancel"}
+                self.assertIsNone(enroller.enroll_with_review(
+                    "S1", "A", request_timestamp=7, get_decision=cancel, decision_timeout_sec=2, poll_interval_sec=0.05))
+                self.assertEqual(statuses[-1]["status"], "CANCELLED")
+
+                # Decision for another student / another session / another attempt must be ignored -> EXPIRED
+                for bad in (
+                    {"student_id": "OTHER", "request_timestamp": 7, "attempt": 1, "decision": "accept"},
+                    {"student_id": "S1", "request_timestamp": 999, "attempt": 1, "decision": "accept"},
+                    {"student_id": "S1", "request_timestamp": 7, "attempt": 9, "decision": "accept"},
+                    {"student_id": "S1", "request_timestamp": 7, "attempt": 1, "decision": "delete_all"},
+                ):
+                    self.assertIsNone(enroller.enroll_with_review(
+                        "S1", "A", request_timestamp=7, get_decision=lambda b=bad: b,
+                        decision_timeout_sec=0.3, poll_interval_sec=0.05))
+                    self.assertEqual(statuses[-1]["status"], "EXPIRED")
+                self.assertFalse((tmp_path / "students.json").exists())
+            finally:
+                enroller.close()
+                config.STUDENT_FACES_DIR = orig_dir
+
+
 class TestRobotFirebaseAuth(unittest.TestCase):
     def test_replay_protection_rejects_stale_and_untimestamped_commands(self) -> None:
         import time as _t

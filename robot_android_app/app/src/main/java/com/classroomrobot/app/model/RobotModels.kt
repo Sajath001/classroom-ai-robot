@@ -48,6 +48,29 @@ data class ClassBooking(
     val createdAt: String
 )
 
+data class WorkAssignment(
+    val id: String,
+    val title: String,
+    val className: String,
+    val mode: String,
+    val assignedStaff: String = "",
+    val timeSlot: String = "",
+    val instructions: String = "",
+    val status: String = "ASSIGNED", // ASSIGNED | IN_PROGRESS | COMPLETED | CANCELLED
+    val createdBy: String = "",
+    val createdAt: String = ""
+)
+
+data class StudentProfile(
+    val id: String,
+    val name: String,
+    val classYear: String,
+    val rollNo: String = "",
+    val department: String = "",
+    val createdBy: String = "",
+    val createdAt: String = ""
+)
+
 data class LiveCameraFrame(
     val frameB64: String = "",
     val blocked: Boolean = false,
@@ -187,12 +210,16 @@ data class RobotConfig(
 data class EnrollmentStatus(
     val studentId: String = "",
     val name: String = "",
+    val classYear: String = "",
     val step: Int = 0,
     val totalSteps: Int = 3,
     val pose: String = "",
-    val status: String = "IDLE", // IDLE | SCANNING | CAPTURED | COMPLETED | FAILED
+    val status: String = "IDLE", // IDLE | STARTING | SCANNING | CAPTURED | REVIEW | REATTEMPT | COMPLETED | CANCELLED | EXPIRED | FAILED
     val instruction: String = "",
     val capturedPoses: List<String> = emptyList(),
+    val attempt: Int = 1,
+    val requestTimestamp: Long = 0L,
+    val previews: Map<String, String> = emptyMap(),
     val updatedAt: String = ""
 )
 

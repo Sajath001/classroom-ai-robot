@@ -527,20 +527,186 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // -------------------------------------------------------------------------
-    // Face ID Enrollment, Attendance, Syllabus & Admin User Management
+    // Admin Work Assignments (Admin assigns, Staff & Admin execute)
     // -------------------------------------------------------------------------
+    fun assignRobotWork(
+        title: String,
+        className: String,
+        mode: RobotMode,
+        assignedStaff: String,
+        timeSlot: String,
+        instructions: String
+    ) {
+        val user = _uiState.value.currentUser ?: return
+        if (user.role != UserRole.ADMIN) {
+            _uiState.update { it.copy(toastMessage = "Only Admin can assign robot work.") }
+            return
+        }
+        if (title.isBlank()) {
+            _uiState.update { it.copy(toastMessage = "Enter a task title to assign.") }
+            return
+        }
+        val assignment = WorkAssignment(
+            id = "asgn_${System.currentTimeMillis()}",
+            title = title.trim(),
+            className = className.ifBlank { "1st Year" },
+            mode = mode.wireValue,
+            assignedStaff = assignedStaff.trim(),
+            timeSlot = timeSlot.trim(),
+            instructions = instructions.trim(),
+            status = "ASSIGNED",
+            createdBy = user.name,
+            createdAt = Instant.now().toString()
+        )
+        viewModelScope.launch {
+            repository.createWorkAssignment(_uiState.value.connection, user.role, assignment)
+                .onSuccess {
+                    _uiState.update { it.copy(toastMessage = "Assigned '${assignment.title}' for ${assignment.className}") }
+                    refreshNow()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(toastMessage = "Assignment failed: ${err.message}") }
+                }
+        }
+    }
+
+    fun startAssignedWork(assignment: WorkAssignment) {
+        viewModelScope.launch {
+            repository.updateWorkAssignmentStatus(_uiState.value.connection, assignment.id, "IN_PROGRESS")
+            val targetMode = RobotMode.entries.firstOrNull { it.wireValue == assignment.mode } ?: RobotMode.TUTOR
+            repository.sendModeCommand(_uiState.value.connection, targetMode, assignment.className)
+            _uiState.update { it.copy(toastMessage = "Started assigned task: ${assignment.title}") }
+            refreshNow()
+        }
+    }
+
+    fun completeAssignedWork(assignment: WorkAssignment) {
+        viewModelScope.launch {
+            repository.updateWorkAssignmentStatus(_uiState.value.connection, assignment.id, "COMPLETED")
+            if (assignment.status == "IN_PROGRESS") {
+                repository.sendModeCommand(_uiState.value.connection, RobotMode.IDLE)
+            }
+            _uiState.update { it.copy(toastMessage = "Marked '${assignment.title}' completed") }
+            refreshNow()
+        }
+    }
+
+    fun cancelAssignedWork(assignment: WorkAssignment) {
+        if (_uiState.value.userRole != UserRole.ADMIN) {
+            _uiState.update { it.copy(toastMessage = "Only Admin can cancel assigned work.") }
+            return
+        }
+        viewModelScope.launch {
+            repository.updateWorkAssignmentStatus(_uiState.value.connection, assignment.id, "CANCELLED")
+            if (assignment.status == "IN_PROGRESS") {
+                repository.sendModeCommand(_uiState.value.connection, RobotMode.IDLE)
+            }
+            _uiState.update { it.copy(toastMessage = "Cancelled '${assignment.title}'") }
+            refreshNow()
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Student Details (No Login), 3-Step Face ID Enrollment & Staff Review
+    // -------------------------------------------------------------------------
+    fun addStudentProfile(
+        studentId: String,
+        name: String,
+        classYear: String,
+        rollNo: String,
+        department: String
+    ) {
+        val user = _uiState.value.currentUser
+        val profile = StudentProfile(
+            id = studentId,
+            name = name,
+            classYear = classYear,
+            rollNo = rollNo,
+            department = department,
+            createdBy = user?.name ?: "",
+            createdAt = Instant.now().toString()
+        )
+        viewModelScope.launch {
+            repository.saveStudentProfile(_uiState.value.connection, profile)
+                .onSuccess {
+                    _uiState.update { it.copy(toastMessage = "Saved student details for ${name.trim()} (no login created)") }
+                    refreshNow()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(toastMessage = err.message ?: "Failed to save student details") }
+                }
+        }
+    }
+
     fun enrollStudentFaceId(studentId: String, name: String, classYear: String, imageB64: String? = null) {
         viewModelScope.launch {
             repository.requestFaceIdEnrollment(_uiState.value.connection, studentId, name, classYear, imageB64)
                 .onSuccess {
                     _uiState.update {
-                        it.copy(toastMessage = "Started 3-Step Face ID scan for $name (Blink → Left → Right)")
+                        it.copy(toastMessage = "Robot opening camera for 3-Step Face ID scan: $name (Blink → Left → Right)")
                     }
                     refreshNow()
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(toastMessage = err.message ?: "Enrollment request failed") }
                 }
+        }
+    }
+
+    fun confirmFaceIdEnrollment() {
+        val st = _uiState.value.snapshot.enrollmentStatus
+        if (st.studentId.isBlank()) return
+        viewModelScope.launch {
+            repository.sendEnrollDecision(
+                _uiState.value.connection,
+                st.studentId,
+                st.requestTimestamp,
+                st.attempt,
+                "accept"
+            ).onSuccess {
+                _uiState.update { it.copy(toastMessage = "OK confirmed — Face ID saved for ${st.name}!") }
+                refreshNow()
+            }.onFailure { err ->
+                _uiState.update { it.copy(toastMessage = err.message ?: "Confirm failed") }
+            }
+        }
+    }
+
+    fun reattemptFaceIdEnrollment() {
+        val st = _uiState.value.snapshot.enrollmentStatus
+        if (st.studentId.isBlank()) return
+        viewModelScope.launch {
+            repository.sendEnrollDecision(
+                _uiState.value.connection,
+                st.studentId,
+                st.requestTimestamp,
+                st.attempt,
+                "reattempt"
+            ).onSuccess {
+                _uiState.update { it.copy(toastMessage = "Reattempt triggered — robot rescanning ${st.name}...") }
+                refreshNow()
+            }.onFailure { err ->
+                _uiState.update { it.copy(toastMessage = err.message ?: "Reattempt failed") }
+            }
+        }
+    }
+
+    fun cancelFaceIdEnrollment() {
+        val st = _uiState.value.snapshot.enrollmentStatus
+        if (st.studentId.isBlank()) return
+        viewModelScope.launch {
+            repository.sendEnrollDecision(
+                _uiState.value.connection,
+                st.studentId,
+                st.requestTimestamp,
+                st.attempt,
+                "cancel"
+            ).onSuccess {
+                _uiState.update { it.copy(toastMessage = "Enrollment cancelled — nothing saved") }
+                refreshNow()
+            }.onFailure { err ->
+                _uiState.update { it.copy(toastMessage = err.message ?: "Cancel failed") }
+            }
         }
     }
 

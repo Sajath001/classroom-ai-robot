@@ -72,10 +72,26 @@ class RobotModelsTest {
         assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "reboot").isFailure)
         assertTrue(repo.updateConfig(demoConn, UserRole.STAFF, RobotConfig()).isFailure)
         assertTrue(repo.createStaffAccount(demoConn, UserRole.STAFF, "x@y.com", "Strong123!", "X", "ECE").isFailure)
+        assertTrue(
+            repo.createWorkAssignment(
+                demoConn,
+                UserRole.STAFF,
+                WorkAssignment("asgn_no", "Unauthorized", "1st Year", "TUTOR")
+            ).isFailure
+        )
 
         // Admin succeeds
         assertTrue(repo.sendManualControl(demoConn, UserRole.ADMIN, "safe_shutdown").isSuccess)
         assertTrue(repo.updateConfig(demoConn, UserRole.ADMIN, RobotConfig(chinUpAngle = 35f)).isSuccess)
+        assertTrue(
+            repo.createWorkAssignment(
+                demoConn,
+                UserRole.ADMIN,
+                WorkAssignment("asgn_ok", "Morning Lab Setup", "Robotics Lab", "LAB_ASSISTANT", "Prof. Arun Kumar", "10:00")
+            ).isSuccess
+        )
+        val snap = repo.fetchSnapshot(demoConn, "2026-12-25", UserRole.ADMIN).getOrThrow()
+        assertTrue(snap.assignments.any { it.id == "asgn_ok" && it.title == "Morning Lab Setup" })
     }
 
     @Test
@@ -86,14 +102,59 @@ class RobotModelsTest {
         assertTrue(repo.setClassroomLocation(demoConn, "2nd Year").isSuccess)
         assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "chin_up").isSuccess)
         assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "lift_up").isSuccess)
-        assertTrue(repo.requestFaceIdEnrollment(demoConn, "STU099", "Owshik", "2nd Year").isSuccess)
+
+        // 1. Staff creates student details (no login)
+        assertTrue(
+            repo.saveStudentProfile(
+                demoConn,
+                StudentProfile("STU099", "Sanjay Kumar", "2nd Year", "25EC99", "ECE", "Prof. Arun Kumar")
+            ).isSuccess
+        )
+        val beforeEnroll = repo.fetchSnapshot(demoConn, "2026-12-25", UserRole.STAFF).getOrThrow()
+        assertTrue(beforeEnroll.studentRegistry.any { it.id == "STU099" })
+        assertFalse(beforeEnroll.enrolledStudents.any { it.id == "STU099" })
+
+        // 2. Staff clicks Enroll -> robot opens camera & enters REVIEW (not saved yet)
+        assertTrue(repo.requestFaceIdEnrollment(demoConn, "STU099", "Sanjay Kumar", "2nd Year").isSuccess)
+        val inReview = repo.fetchSnapshot(demoConn, "2026-12-25", UserRole.STAFF).getOrThrow()
+        assertEquals("FACE_ENROLL", inReview.status.state)
+        assertEquals("REVIEW", inReview.enrollmentStatus.status)
+        assertEquals(1, inReview.enrollmentStatus.attempt)
+        assertFalse(inReview.enrolledStudents.any { it.id == "STU099" })
+
+        // 3. Staff clicks Reattempt -> attempt increments, still NOT saved
+        assertTrue(
+            repo.sendEnrollDecision(
+                demoConn,
+                "STU099",
+                inReview.enrollmentStatus.requestTimestamp,
+                inReview.enrollmentStatus.attempt,
+                "reattempt"
+            ).isSuccess
+        )
+        val afterReattempt = repo.fetchSnapshot(demoConn, "2026-12-25", UserRole.STAFF).getOrThrow()
+        assertEquals("REVIEW", afterReattempt.enrollmentStatus.status)
+        assertEquals(2, afterReattempt.enrollmentStatus.attempt)
+        assertFalse(afterReattempt.enrolledStudents.any { it.id == "STU099" })
+
+        // 4. Staff clicks OK -> saved with 3 angles & robot returns to IDLE
+        assertTrue(
+            repo.sendEnrollDecision(
+                demoConn,
+                "STU099",
+                afterReattempt.enrollmentStatus.requestTimestamp,
+                afterReattempt.enrollmentStatus.attempt,
+                "accept"
+            ).isSuccess
+        )
 
         val snap = repo.fetchSnapshot(demoConn, "2026-12-25", UserRole.ADMIN).getOrThrow()
         assertEquals("2nd Year", snap.status.currentLocation)
         assertEquals("UP", snap.status.motors.chinState)
         assertEquals("UP", snap.status.headState.state)
+        assertEquals("IDLE", snap.status.state)
         assertEquals("COMPLETED", snap.enrollmentStatus.status)
-        assertTrue(snap.enrolledStudents.any { it.name == "Owshik" && it.anglesEnrolled.size == 3 })
+        assertTrue(snap.enrolledStudents.any { it.id == "STU099" && it.anglesEnrolled.size == 3 })
         assertTrue(snap.monthlySummary.students.any { it.lowAttendance })
         assertTrue(snap.status.system.cpuTempC > 0.0)
         assertTrue(snap.status.battery.available)

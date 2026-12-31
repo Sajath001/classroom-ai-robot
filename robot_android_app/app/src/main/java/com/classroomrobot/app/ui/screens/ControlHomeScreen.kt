@@ -29,6 +29,10 @@ fun ControlHomeScreen(
     onTriggerMode: (RobotMode) -> Unit,
     onSelectLocation: (String) -> Unit,
     onSelectLanguage: (LanguageMode) -> Unit,
+    onAssignWork: (title: String, className: String, mode: RobotMode, assignedStaff: String, timeSlot: String, instructions: String) -> Unit,
+    onStartAssignment: (WorkAssignment) -> Unit,
+    onCompleteAssignment: (WorkAssignment) -> Unit,
+    onCancelAssignment: (WorkAssignment) -> Unit,
     onBookClass: (className: String, subject: String, timeSlot: String, mode: RobotMode) -> Unit,
     onStartBooking: (ClassBooking) -> Unit,
     onCompleteBooking: (ClassBooking) -> Unit,
@@ -38,9 +42,20 @@ fun ControlHomeScreen(
     val status = uiState.snapshot.status
     val ack = uiState.snapshot.commandAck
     val bookings = uiState.snapshot.bookings
+    val assignments = uiState.snapshot.assignments
+    val staffUsers = remember(uiState.snapshot.managedUsers) {
+        uiState.snapshot.managedUsers.filter { it.role == "staff" && it.active }
+    }
     val currentUser = uiState.currentUser
     val activeBooking = bookings.firstOrNull { it.status == "IN_PROGRESS" }
     val nextBooked = bookings.firstOrNull { it.status == "BOOKED" }
+
+    var assignTitleInput by remember { mutableStateOf("") }
+    var assignClassInput by remember { mutableStateOf(status.currentLocation.ifBlank { "1st Year" }) }
+    var assignMode by remember { mutableStateOf(RobotMode.TUTOR) }
+    var assignStaffInput by remember { mutableStateOf("") }
+    var assignSlotInput by remember { mutableStateOf("09:30 - 10:20") }
+    var assignNotesInput by remember { mutableStateOf("") }
 
     var classNameInput by remember { mutableStateOf("") }
     var subjectInput by remember { mutableStateOf("") }
@@ -66,12 +81,14 @@ fun ControlHomeScreen(
         item {
             val availabilityLabel = when {
                 status.motors.estopActive -> "E-STOP LOCKED"
+                status.state.equals("FACE_ENROLL", ignoreCase = true) -> "FACE ENROLLING"
                 activeBooking != null -> "IN CLASS"
                 nextBooked != null -> "BOOKED"
                 else -> "AVAILABLE"
             }
             val availabilityColor = when (availabilityLabel) {
                 "E-STOP LOCKED" -> p.error
+                "FACE ENROLLING" -> p.accentDeep
                 "IN CLASS" -> p.warning
                 "BOOKED" -> p.accent
                 else -> p.success
@@ -189,6 +206,168 @@ fun ControlHomeScreen(
                         label = { Text(loc, maxLines = 1) },
                         modifier = Modifier.testTag("loc_chip_$loc")
                     )
+                }
+            }
+        }
+
+        // 2b. Admin-Only: Assign Robot Work
+        if (uiState.userRole == UserRole.ADMIN) {
+            item {
+                SectionHeader(
+                    title = "Assign Robot Work (Admin)",
+                    subtitle = "Dispatch classroom, lab, or exam tasks to robot & staff"
+                )
+                GlossyCard(accentColor = p.accentDeep) {
+                    OutlinedTextField(
+                        value = assignTitleInput,
+                        onValueChange = { assignTitleInput = it },
+                        label = { Text("Task Title (e.g. 2nd Year Morning Attendance)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("assign_title_input")
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    ) {
+                        status.availableClasses.forEach { loc ->
+                            FilterChip(
+                                selected = assignClassInput == loc,
+                                onClick = { assignClassInput = loc },
+                                label = { Text(loc, maxLines = 1) }
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(
+                            RobotMode.TUTOR to "Tutor",
+                            RobotMode.ATTENDANCE to "Attend",
+                            RobotMode.LAB_ASSISTANT to "Lab",
+                            RobotMode.CIRCUIT_DEBUG to "Circuit",
+                            RobotMode.EXAM_PROCTOR to "Exam"
+                        ).forEach { (m, shortLabel) ->
+                            FilterChip(
+                                selected = assignMode == m,
+                                onClick = { assignMode = m },
+                                label = { Text(shortLabel, maxLines = 1) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = assignStaffInput,
+                            onValueChange = { assignStaffInput = it },
+                            label = { Text("Assign to Staff") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1.2f).testTag("assign_staff_input")
+                        )
+                        OutlinedTextField(
+                            value = assignSlotInput,
+                            onValueChange = { assignSlotInput = it },
+                            label = { Text("Time Slot") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (staffUsers.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        ) {
+                            staffUsers.forEach { st ->
+                                AssistChip(
+                                    onClick = { assignStaffInput = st.name },
+                                    label = { Text(st.name, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = assignNotesInput,
+                        onValueChange = { assignNotesInput = it },
+                        label = { Text("Instructions (optional)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    GlossyButton(
+                        text = "Assign Robot Work",
+                        icon = Icons.Default.Add,
+                        enabled = assignTitleInput.isNotBlank(),
+                        onClick = {
+                            onAssignWork(
+                                assignTitleInput,
+                                assignClassInput,
+                                assignMode,
+                                assignStaffInput,
+                                assignSlotInput,
+                                assignNotesInput
+                            )
+                            assignTitleInput = ""
+                            assignNotesInput = ""
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("assign_work_btn")
+                    )
+                }
+            }
+        }
+
+        // 2c. Assigned Robot Work Queue (Visible to Admin & Staff)
+        if (assignments.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Assigned Robot Work (${assignments.size})",
+                    subtitle = "Tasks dispatched by Admin for execution"
+                )
+            }
+            items(assignments) { asgn ->
+                val pillColor = when (asgn.status) {
+                    "IN_PROGRESS" -> p.warning
+                    "ASSIGNED" -> p.accentDeep
+                    "COMPLETED" -> p.success
+                    else -> p.error
+                }
+                GlossyCard(accentColor = pillColor) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(asgn.title, fontWeight = FontWeight.Bold, color = p.textPrimary, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        StatusPill(asgn.status, pillColor, showDot = asgn.status == "IN_PROGRESS")
+                    }
+                    Text(
+                        "${asgn.className} • ${asgn.mode}${if (asgn.timeSlot.isNotBlank()) " • ${asgn.timeSlot}" else ""}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = p.textPrimary
+                    )
+                    if (asgn.assignedStaff.isNotBlank()) {
+                        Text(
+                            "Assigned to: ${asgn.assignedStaff}${if (asgn.createdBy.isNotBlank()) " (by ${asgn.createdBy})" else ""}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.textMuted
+                        )
+                    }
+                    if (asgn.instructions.isNotBlank()) {
+                        Text(asgn.instructions, style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                    }
+                    if (asgn.status == "ASSIGNED" || asgn.status == "IN_PROGRESS") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (asgn.status == "ASSIGNED") {
+                                Button(onClick = { onStartAssignment(asgn) }) { Text("Start Task") }
+                            }
+                            OutlinedButton(onClick = { onCompleteAssignment(asgn) }) { Text("Complete") }
+                            if (uiState.userRole == UserRole.ADMIN) {
+                                TextButton(onClick = { onCancelAssignment(asgn) }) {
+                                    Text("Cancel", color = p.error)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -29,7 +29,9 @@ data class RobotSnapshot(
     val monthlySummary: MonthlyAttendanceSummary = MonthlyAttendanceSummary(),
     val enrollmentStatus: EnrollmentStatus = EnrollmentStatus(),
     val enrolledStudents: List<EnrolledStudent> = emptyList(),
+    val studentRegistry: List<StudentProfile> = emptyList(),
     val bookings: List<ClassBooking> = emptyList(),
+    val assignments: List<WorkAssignment> = emptyList(),
     val liveCamera: LiveCameraFrame = LiveCameraFrame(),
     val qaHistory: List<QaEntry> = emptyList(),
     val deliveries: List<LabDelivery> = emptyList(),
@@ -111,7 +113,9 @@ class RobotRepository(
             val summaryJson = httpGetJson(conn, "robot/attendance_summary")
             val enrollStatusJson = httpGetJson(conn, "robot/enrollment_status")
             val studentsJson = httpGetJson(conn, "robot/students")
+            val registryJson = httpGetJson(conn, "robot/student_registry")
             val bookingsJson = httpGetJson(conn, "robot/bookings")
+            val assignmentsJson = httpGetJson(conn, "robot/assignments")
             val liveCamJson = httpGetJson(conn, "robot/live_camera")
             val qaJson = httpGetJson(conn, "robot/qa_history")
             val delivJson = httpGetJson(conn, "robot/deliveries")
@@ -128,7 +132,9 @@ class RobotRepository(
                 monthlySummary = parseMonthlySummary(summaryJson),
                 enrollmentStatus = parseEnrollmentStatus(enrollStatusJson),
                 enrolledStudents = parseEnrolledStudents(studentsJson),
+                studentRegistry = parseStudentRegistry(registryJson),
                 bookings = parseBookings(bookingsJson),
+                assignments = parseAssignments(assignmentsJson),
                 liveCamera = parseLiveCamera(liveCamJson),
                 qaHistory = parseQaHistory(qaJson),
                 deliveries = parseDeliveries(delivJson),
@@ -304,6 +310,46 @@ class RobotRepository(
         runCatching { httpRequest(conn, "PUT", "robot/manual_control", payload) }
     }
 
+    suspend fun saveStudentProfile(
+        conn: ConnectionConfig,
+        student: StudentProfile
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanName = student.name.trim().take(60)
+        if (cleanName.isBlank()) return@withContext Result.failure(IllegalArgumentException("Enter student name."))
+        val cleanId = InputValidator.sanitizeStudentId(student.id.ifBlank { cleanName.uppercase() })
+        val cleanYear = InputValidator.sanitizeLocation(student.classYear.ifBlank { "1st Year" })
+        val cleanRoll = student.rollNo.trim().take(30)
+        val cleanDept = student.department.trim().take(60)
+        val nowIso = student.createdAt.ifBlank { Instant.now().toString() }
+        val normalized = student.copy(
+            id = cleanId,
+            name = cleanName,
+            classYear = cleanYear,
+            rollNo = cleanRoll,
+            department = cleanDept,
+            createdAt = nowIso
+        )
+        val payload = JSONObject().apply {
+            put("id", normalized.id)
+            put("name", normalized.name)
+            put("class_year", normalized.classYear)
+            if (normalized.rollNo.isNotBlank()) put("roll_no", normalized.rollNo)
+            if (normalized.department.isNotBlank()) put("department", normalized.department)
+            if (normalized.createdBy.isNotBlank()) put("created_by", normalized.createdBy.take(80))
+            put("created_at", normalized.createdAt.take(40))
+        }
+        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
+            demoState = demoState.copy(
+                studentRegistry = listOf(normalized) + demoState.studentRegistry.filterNot { it.id == cleanId },
+                logs = listOf(
+                    LogEntry("stu_${System.currentTimeMillis()}", "INFO", "STUDENTS", "Student details saved: $cleanName ($cleanId, $cleanYear) — no login", nowIso)
+                ) + demoState.logs
+            )
+            return@withContext Result.success(Unit)
+        }
+        runCatching { httpRequest(conn, "PUT", "robot/student_registry/$cleanId", payload) }
+    }
+
     suspend fun requestFaceIdEnrollment(
         conn: ConnectionConfig,
         studentId: String,
@@ -315,43 +361,195 @@ class RobotRepository(
         if (cleanName.isBlank()) return@withContext Result.failure(IllegalArgumentException("Enter student name."))
         val cleanId = InputValidator.sanitizeStudentId(studentId.ifBlank { cleanName.uppercase() })
         val cleanYear = InputValidator.sanitizeLocation(classYear.ifBlank { "1st Year" })
+        val reqTs = System.currentTimeMillis()
 
         val payload = JSONObject().apply {
             put("student_id", cleanId)
             put("name", cleanName)
             put("class_year", cleanYear)
             if (!imageB64.isNullOrBlank()) put("image_b64", imageB64)
-            put("timestamp", System.currentTimeMillis())
+            put("timestamp", reqTs)
         }
         if (conn.demoMode || conn.firebaseUrl.isBlank()) {
             val nowIso = Instant.now().toString()
-            val newStudent = EnrolledStudent(
-                id = cleanId,
-                name = cleanName,
-                classYear = cleanYear,
-                anglesEnrolled = if (imageB64.isNullOrBlank()) listOf("straight", "left", "right") else listOf("straight"),
-                enrolledAt = nowIso
-            )
+            val updatedRegistry = if (demoState.studentRegistry.any { it.id == cleanId }) {
+                demoState.studentRegistry
+            } else {
+                listOf(StudentProfile(cleanId, cleanName, cleanYear, createdAt = nowIso)) + demoState.studentRegistry
+            }
             demoState = demoState.copy(
+                status = demoState.status.copy(state = "FACE_ENROLL"),
+                studentRegistry = updatedRegistry,
                 enrollmentStatus = EnrollmentStatus(
                     studentId = cleanId,
                     name = cleanName,
+                    classYear = cleanYear,
                     step = 3,
                     totalSteps = 3,
-                    pose = "done",
-                    status = "COMPLETED",
-                    instruction = "Enrolled $cleanName ($cleanId) with straight (blink), left, and right angles.",
+                    pose = "review",
+                    status = "REVIEW",
+                    instruction = "3-step scan captured (1. Blink Straight, 2. Turn Left, 3. Turn Right). Staff: review and tap OK to save or Reattempt to rescan.",
                     capturedPoses = listOf("straight", "left", "right"),
+                    attempt = 1,
+                    requestTimestamp = reqTs,
+                    previews = emptyMap(),
                     updatedAt = nowIso
                 ),
-                enrolledStudents = listOf(newStudent) + demoState.enrolledStudents.filterNot { it.id == cleanId },
                 logs = listOf(
-                    LogEntry("enr_${System.currentTimeMillis()}", "INFO", "ENROLL", "3-Step Face ID enrolled: $cleanName ($cleanId, $cleanYear)", nowIso)
+                    LogEntry("enr_${System.currentTimeMillis()}", "INFO", "ENROLL", "Robot camera opened for 3-Step Face ID scan: $cleanName ($cleanId) — awaiting staff OK/Reattempt", nowIso)
                 ) + demoState.logs
             )
             return@withContext Result.success(Unit)
         }
         runCatching { httpRequest(conn, "PUT", "robot/enroll_request", payload) }
+    }
+
+    suspend fun sendEnrollDecision(
+        conn: ConnectionConfig,
+        studentId: String,
+        requestTimestamp: Long,
+        attempt: Int,
+        decision: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanDecision = decision.trim().lowercase()
+        if (cleanDecision !in setOf("accept", "reattempt", "cancel")) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid decision: $decision"))
+        }
+        val cleanId = InputValidator.sanitizeStudentId(studentId)
+        val payload = JSONObject().apply {
+            put("student_id", cleanId)
+            put("request_timestamp", requestTimestamp)
+            put("attempt", attempt.coerceIn(1, 20))
+            put("decision", cleanDecision)
+            put("timestamp", System.currentTimeMillis())
+        }
+        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
+            val nowIso = Instant.now().toString()
+            val cur = demoState.enrollmentStatus
+            when (cleanDecision) {
+                "accept" -> {
+                    val reg = demoState.studentRegistry.firstOrNull { it.id == cleanId }
+                    val stuName = cur.name.ifBlank { reg?.name ?: cleanId }
+                    val stuYear = cur.classYear.ifBlank { reg?.classYear ?: "1st Year" }
+                    val enrolled = EnrolledStudent(
+                        id = cleanId,
+                        name = stuName,
+                        classYear = stuYear,
+                        anglesEnrolled = listOf("straight", "left", "right"),
+                        enrolledAt = nowIso
+                    )
+                    demoState = demoState.copy(
+                        status = demoState.status.copy(state = "IDLE"),
+                        enrollmentStatus = cur.copy(
+                            status = "COMPLETED",
+                            pose = "done",
+                            instruction = "Face ID confirmed & saved for $stuName ($cleanId) on attempt #$attempt.",
+                            updatedAt = nowIso
+                        ),
+                        enrolledStudents = listOf(enrolled) + demoState.enrolledStudents.filterNot { it.id == cleanId },
+                        logs = listOf(
+                            LogEntry("enr_ok_${System.currentTimeMillis()}", "INFO", "ENROLL", "Staff clicked OK — Face ID saved for $stuName ($cleanId)", nowIso)
+                        ) + demoState.logs
+                    )
+                }
+                "reattempt" -> {
+                    val nextAttempt = (attempt + 1).coerceAtMost(20)
+                    demoState = demoState.copy(
+                        status = demoState.status.copy(state = "FACE_ENROLL"),
+                        enrollmentStatus = cur.copy(
+                            status = "REVIEW",
+                            pose = "review",
+                            attempt = nextAttempt,
+                            instruction = "Reattempt #$nextAttempt captured (Blink Straight, Left, Right). Check previews and click OK or Reattempt again.",
+                            updatedAt = nowIso
+                        ),
+                        logs = listOf(
+                            LogEntry("enr_re_${System.currentTimeMillis()}", "INFO", "ENROLL", "Staff clicked Reattempt (#$nextAttempt) for ${cur.name}", nowIso)
+                        ) + demoState.logs
+                    )
+                }
+                else -> {
+                    demoState = demoState.copy(
+                        status = demoState.status.copy(state = "IDLE"),
+                        enrollmentStatus = cur.copy(
+                            status = "CANCELLED",
+                            pose = "cancelled",
+                            instruction = "Enrollment cancelled by staff — no Face ID saved.",
+                            updatedAt = nowIso
+                        ),
+                        logs = listOf(
+                            LogEntry("enr_cx_${System.currentTimeMillis()}", "INFO", "ENROLL", "Staff cancelled Face ID enrollment for ${cur.name}", nowIso)
+                        ) + demoState.logs
+                    )
+                }
+            }
+            return@withContext Result.success(Unit)
+        }
+        runCatching { httpRequest(conn, "PUT", "robot/enroll_decision", payload) }
+    }
+
+    suspend fun createWorkAssignment(
+        conn: ConnectionConfig,
+        role: UserRole,
+        assignment: WorkAssignment
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (role != UserRole.ADMIN) {
+            return@withContext Result.failure(SecurityException("Only Admin can assign robot work."))
+        }
+        val cleanTitle = assignment.title.trim().take(100)
+        if (cleanTitle.isBlank()) return@withContext Result.failure(IllegalArgumentException("Enter task title."))
+        val cleanClass = InputValidator.sanitizeLocation(assignment.className.ifBlank { "1st Year" })
+        val normalized = assignment.copy(
+            title = cleanTitle,
+            className = cleanClass,
+            assignedStaff = assignment.assignedStaff.trim().take(80),
+            timeSlot = assignment.timeSlot.trim().take(30),
+            instructions = assignment.instructions.trim().take(300),
+            createdBy = assignment.createdBy.trim().take(80),
+            createdAt = assignment.createdAt.ifBlank { Instant.now().toString() }
+        )
+        val payload = JSONObject().apply {
+            put("title", normalized.title)
+            put("class_name", normalized.className)
+            put("mode", normalized.mode)
+            put("status", normalized.status)
+            if (normalized.assignedStaff.isNotBlank()) put("assigned_staff", normalized.assignedStaff)
+            if (normalized.timeSlot.isNotBlank()) put("time_slot", normalized.timeSlot)
+            if (normalized.instructions.isNotBlank()) put("instructions", normalized.instructions)
+            if (normalized.createdBy.isNotBlank()) put("created_by", normalized.createdBy)
+            put("created_at", normalized.createdAt.take(40))
+        }
+        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
+            demoState = demoState.copy(
+                assignments = listOf(normalized) + demoState.assignments,
+                logs = listOf(
+                    LogEntry("asgn_${System.currentTimeMillis()}", "INFO", "ASSIGN", "Admin assigned '${normalized.title}' -> ${normalized.className} (${normalized.mode})", normalized.createdAt)
+                ) + demoState.logs
+            )
+            return@withContext Result.success(Unit)
+        }
+        runCatching { httpRequest(conn, "PUT", "robot/assignments/${normalized.id}", payload) }
+    }
+
+    suspend fun updateWorkAssignmentStatus(
+        conn: ConnectionConfig,
+        assignmentId: String,
+        newStatus: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
+            val nowIso = Instant.now().toString()
+            demoState = demoState.copy(
+                assignments = demoState.assignments.map {
+                    if (it.id == assignmentId) it.copy(status = newStatus) else it
+                },
+                logs = listOf(
+                    LogEntry("asgn_st_${System.currentTimeMillis()}", "INFO", "ASSIGN", "Assignment $assignmentId -> $newStatus", nowIso)
+                ) + demoState.logs
+            )
+            return@withContext Result.success(Unit)
+        }
+        val payload = JSONObject().apply { put("status", newStatus) }
+        runCatching { httpRequest(conn, "PATCH", "robot/assignments/$assignmentId", payload) }
     }
 
     suspend fun createBooking(conn: ConnectionConfig, booking: ClassBooking): Result<Unit> =
@@ -725,17 +923,64 @@ class RobotRepository(
         if (json == null) return EnrollmentStatus()
         val posesArr = json.optJSONArray("captured_poses")
         val poses = if (posesArr == null) emptyList() else (0 until posesArr.length()).mapNotNull { posesArr.optString(it) }
+        val previewsObj = json.optJSONObject("previews")
+        val previews = mutableMapOf<String, String>()
+        if (previewsObj != null) {
+            previewsObj.keys().forEach { k ->
+                val v = previewsObj.optString(k, "")
+                if (v.isNotBlank()) previews[k] = v
+            }
+        }
         return EnrollmentStatus(
             studentId = json.optString("student_id", ""),
             name = json.optString("name", ""),
+            classYear = json.optString("class_year", ""),
             step = json.optInt("step", 0),
             totalSteps = json.optInt("total_steps", 3),
             pose = json.optString("pose", ""),
             status = json.optString("status", "IDLE"),
             instruction = json.optString("instruction", ""),
             capturedPoses = poses,
+            attempt = json.optInt("attempt", 1),
+            requestTimestamp = json.optLong("request_timestamp", 0L),
+            previews = previews,
             updatedAt = json.optString("updated_at", "")
         )
+    }
+
+    private fun parseStudentRegistry(json: JSONObject?): List<StudentProfile> {
+        if (json == null) return emptyList()
+        return json.keys().asSequence().mapNotNull { key ->
+            val obj = json.optJSONObject(key) ?: return@mapNotNull null
+            StudentProfile(
+                id = obj.optString("id", key),
+                name = obj.optString("name", key),
+                classYear = obj.optString("class_year", "1st Year"),
+                rollNo = obj.optString("roll_no", ""),
+                department = obj.optString("department", ""),
+                createdBy = obj.optString("created_by", ""),
+                createdAt = obj.optString("created_at", "")
+            )
+        }.sortedByDescending { it.createdAt }.toList()
+    }
+
+    private fun parseAssignments(json: JSONObject?): List<WorkAssignment> {
+        if (json == null) return emptyList()
+        return json.keys().asSequence().mapNotNull { key ->
+            val obj = json.optJSONObject(key) ?: return@mapNotNull null
+            WorkAssignment(
+                id = key,
+                title = obj.optString("title", ""),
+                className = obj.optString("class_name", ""),
+                mode = obj.optString("mode", "TUTOR"),
+                assignedStaff = obj.optString("assigned_staff", ""),
+                timeSlot = obj.optString("time_slot", ""),
+                instructions = obj.optString("instructions", ""),
+                status = obj.optString("status", "ASSIGNED"),
+                createdBy = obj.optString("created_by", ""),
+                createdAt = obj.optString("created_at", "")
+            )
+        }.sortedByDescending { it.createdAt }.toList()
     }
 
     private fun parseEnrolledStudents(json: JSONObject?): List<EnrolledStudent> {
@@ -992,8 +1237,28 @@ class RobotRepository(
             ),
             enrolledStudents = listOf(
                 EnrolledStudent("STU001", "Arjun Kumar", "1st Year", listOf("straight", "left", "right"), enrolledAt = nowIso),
-                EnrolledStudent("STU002", "Priya Dharshini", "1st Year", listOf("straight", "left", "right"), enrolledAt = nowIso),
-                EnrolledStudent("STU005", "Owshik", "2nd Year", listOf("straight", "left", "right"), enrolledAt = nowIso)
+                EnrolledStudent("STU002", "Priya Dharshini", "1st Year", listOf("straight", "left", "right"), enrolledAt = nowIso)
+            ),
+            studentRegistry = listOf(
+                StudentProfile("STU001", "Arjun Kumar", "1st Year", "26EC01", "ECE", "Prof. Arun Kumar", nowIso),
+                StudentProfile("STU002", "Priya Dharshini", "1st Year", "26EC02", "ECE", "Prof. Arun Kumar", nowIso),
+                StudentProfile("STU003", "Karthik Raja", "1st Year", "26EC03", "ECE", "Prof. Arun Kumar", nowIso),
+                StudentProfile("STU004", "Divya Sri", "1st Year", "26EC04", "ECE", "Prof. Arun Kumar", nowIso),
+                StudentProfile("STU005", "Owshik", "2nd Year", "25EC05", "ECE", "Prof. Meena Devi", nowIso)
+            ),
+            assignments = listOf(
+                WorkAssignment(
+                    id = "asgn_demo_1",
+                    title = "Morning Attendance & Syllabus Recap",
+                    className = "1st Year",
+                    mode = "ATTENDANCE",
+                    assignedStaff = "Prof. Arun Kumar",
+                    timeSlot = "09:00 - 09:30",
+                    instructions = "Run 180° Face ID attendance sweep then start Unit 2 Tutor mode.",
+                    status = "ASSIGNED",
+                    createdBy = "Sajath (Admin)",
+                    createdAt = nowIso
+                )
             ),
             monthlySummary = MonthlyAttendanceSummary(
                 windowStart = LocalDate.now().minusMonths(1).toString(),

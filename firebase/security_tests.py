@@ -131,6 +131,14 @@ def main() -> int:
         expect_allowed("staff create OWN booking", call("PUT", "robot/bookings/test_own", staff["token"], bk))
         expect_denied("staff create booking as someone else", call("PUT", "robot/bookings/test_forged", staff["token"], {**bk, "staff_id": "someone_else"}))
         expect_denied("staff booking with invalid status", call("PUT", "robot/bookings/test_own", staff["token"], {**bk, "status": "HACKED"}))
+        stu = {"id": "STU_TEST_1", "name": "Owshik", "class_year": "2nd Year", "roll_no": "22EC05", "department": "ECE"}
+        expect_allowed("staff create student details (no login)", call("PUT", "robot/student_registry/STU_TEST_1", staff["token"], stu))
+        expect_denied("staff student details with unknown field", call("PUT", "robot/student_registry/STU_TEST_1", staff["token"], {**stu, "password": "secret"}))
+        dec = {"student_id": "STU_TEST_1", "request_timestamp": now, "attempt": 1, "decision": "reattempt", "timestamp": now}
+        expect_allowed("staff send enroll_decision reattempt", call("PUT", "robot/enroll_decision", staff["token"], dec))
+        expect_denied("staff send invalid enroll_decision", call("PUT", "robot/enroll_decision", staff["token"], {**dec, "decision": "delete_all"}))
+        asgn = {"title": "Morning Attendance", "class_name": "2nd Year", "mode": "ATTENDANCE", "assigned_staff": "Prof. Arun", "time_slot": "09:00", "instructions": "Run 180 scan", "status": "ASSIGNED"}
+        expect_denied("staff cannot create admin assignment", call("PUT", "robot/assignments/test_asgn_staff", staff["token"], asgn))
 
         print("== 4. Robot service account ==")
         expect_allowed("robot PUT /robot/status", call("PUT", "robot/status", robot["token"], {"state": "IDLE", "updated_at": "now"}))
@@ -146,6 +154,9 @@ def main() -> int:
         expect_denied("admin create user with bogus role", call("PUT", "users/test_bogus", admin["token"], {"role": "superuser", "name": "x", "active": True}))
         expect_allowed("admin create staff profile", call("PUT", "users/test_tmp_staff", admin["token"], {"role": "staff", "name": "Tmp", "active": True}))
         expect_allowed("admin override staff booking", call("PUT", "robot/bookings/test_own", admin["token"], {**bk, "status": "CANCELLED"}))
+        expect_allowed("admin create robot work assignment", call("PUT", "robot/assignments/test_asgn_1", admin["token"], asgn))
+        expect_allowed("staff update assignment status only", call("PATCH", "robot/assignments/test_asgn_1", staff["token"], {"status": "IN_PROGRESS"}))
+        expect_denied("staff cannot tamper assignment title", call("PATCH", "robot/assignments/test_asgn_1", staff["token"], {"title": "Hacked"}))
         expect_allowed("admin safe_shutdown allowed by rules (then neutralised)", call("PUT", "robot/manual_control", admin["token"], {"action": "safe_shutdown", "timestamp": now}))
     finally:
         # Cleanup: neutralise commands & temp data, delete attacker account
@@ -153,6 +164,8 @@ def main() -> int:
         call("PUT", "robot/command", admin["token"], {"mode": "IDLE", "timestamp": int(time.time() * 1000) - 10 * 60 * 1000})
         call("DELETE", "users/test_tmp_staff", admin["token"])
         call("DELETE", "robot/bookings/test_own", admin["token"])
+        call("DELETE", "robot/student_registry/STU_TEST_1", admin["token"])
+        call("DELETE", "robot/assignments/test_asgn_1", admin["token"])
         requests.post(f"{AUTH_URL}/accounts:delete?key={api_key}", json={"idToken": attacker["token"]}, timeout=20)
 
     passed = sum(1 for ok, _ in results if ok)

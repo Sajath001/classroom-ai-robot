@@ -77,8 +77,9 @@ class AllPagesUiTest {
     }
 
     @Test
-    fun page2_homeDashboard_showsHealthLocationBookingAnd5Modes_inDarkMode() {
+    fun page2_homeDashboard_showsHealthLocationAssignWorkAnd5Modes_inDarkMode() {
         var selectedLoc = ""
+        var assignedTitle = ""
         composeRule.setContent {
             ClassroomRobotTheme(themeMode = ThemeMode.DARK) {
                 ControlHomeScreen(
@@ -86,6 +87,10 @@ class AllPagesUiTest {
                     onTriggerMode = {},
                     onSelectLocation = { selectedLoc = it },
                     onSelectLanguage = {},
+                    onAssignWork = { title, _, _, _, _, _ -> assignedTitle = title },
+                    onStartAssignment = {},
+                    onCompleteAssignment = {},
+                    onCancelAssignment = {},
                     onBookClass = { _, _, _, _ -> },
                     onStartBooking = {},
                     onCompleteBooking = {},
@@ -98,8 +103,41 @@ class AllPagesUiTest {
         composeRule.onNodeWithTag("home_screen").performScrollToNode(hasTestTag("loc_chip_2nd Year"))
         composeRule.onNodeWithTag("loc_chip_2nd Year").performClick()
         assertEquals("2nd Year", selectedLoc)
+
+        // Admin can assign robot work
+        composeRule.onNodeWithTag("home_screen").performScrollToNode(hasTestTag("assign_title_input"))
+        composeRule.onNodeWithTag("assign_title_input").performTextInput("Afternoon Lab Demo")
+        composeRule.onNodeWithTag("home_screen").performScrollToNode(hasTestTag("assign_work_btn"))
+        composeRule.onNodeWithTag("assign_work_btn").performClick()
+        assertEquals("Afternoon Lab Demo", assignedTitle)
+
         composeRule.onNodeWithTag("home_screen").performScrollToNode(hasText("1. Autonomous Tutor"))
         composeRule.onNodeWithText("1. Autonomous Tutor").assertIsDisplayed()
+    }
+
+    @Test
+    fun page2_staffDashboard_hidesAdminAssignWorkForm() {
+        composeRule.setContent {
+            ClassroomRobotTheme(themeMode = ThemeMode.LIGHT) {
+                ControlHomeScreen(
+                    uiState = demoState(UserRole.STAFF, ThemeMode.LIGHT),
+                    onTriggerMode = {},
+                    onSelectLocation = {},
+                    onSelectLanguage = {},
+                    onAssignWork = { _, _, _, _, _, _ -> },
+                    onStartAssignment = {},
+                    onCompleteAssignment = {},
+                    onCancelAssignment = {},
+                    onBookClass = { _, _, _, _ -> },
+                    onStartBooking = {},
+                    onCompleteBooking = {},
+                    onCancelBooking = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("assign_work_btn").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_screen").performScrollToNode(hasText("Morning Attendance & Syllabus Recap"))
+        composeRule.onNodeWithText("Morning Attendance & Syllabus Recap").assertIsDisplayed()
     }
 
     @Test
@@ -133,13 +171,40 @@ class AllPagesUiTest {
     }
 
     @Test
-    fun page4_classroomHub_supports3StepFaceEnrollmentAndMonthlyAttendance() {
-        var enrolledName = ""
+    fun page4_classroomHub_supportsStudentCreationFaceEnrollReviewAndAttendance() {
+        var addedStudentName = ""
+        var enrolledStudentId = ""
+        var okClicked = false
+        var reattemptClicked = false
+
+        val baseState = demoState(UserRole.STAFF, ThemeMode.LIGHT)
+        val stateWithReview = baseState.copy(
+            snapshot = baseState.snapshot.copy(
+                enrollmentStatus = EnrollmentStatus(
+                    studentId = "STU005",
+                    name = "Owshik",
+                    classYear = "2nd Year",
+                    step = 3,
+                    totalSteps = 3,
+                    pose = "review",
+                    status = "REVIEW",
+                    instruction = "Captured 3 angles. Check and click OK or Reattempt.",
+                    capturedPoses = listOf("straight", "left", "right"),
+                    attempt = 1,
+                    requestTimestamp = 123456L
+                )
+            )
+        )
+
         composeRule.setContent {
             ClassroomRobotTheme(themeMode = ThemeMode.LIGHT) {
                 ClassroomHubScreen(
-                    uiState = demoState(UserRole.STAFF, ThemeMode.LIGHT),
-                    onEnrollStudent = { _, name, _, _ -> enrolledName = name },
+                    uiState = stateWithReview,
+                    onAddStudent = { _, name, _, _, _ -> addedStudentName = name },
+                    onEnrollStudent = { id, _, _, _ -> enrolledStudentId = id },
+                    onConfirmEnroll = { okClicked = true },
+                    onReattemptEnroll = { reattemptClicked = true },
+                    onCancelEnroll = {},
                     onUploadSyllabus = { _, _ -> },
                     onDateChange = {},
                     onAskQuestion = {},
@@ -149,18 +214,34 @@ class AllPagesUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("enroll_name_input").performTextInput("Owshik")
-        composeRule.onNodeWithTag("start_face_enroll_btn").performClick()
-        assertEquals("Owshik", enrolledName)
+        // Tab 0: Staff creates student details (no login)
+        composeRule.onNodeWithText("Create Student Details (No Login)").assertIsDisplayed()
+        composeRule.onNodeWithTag("student_name_input").performTextInput("Vikram")
+        composeRule.onNodeWithTag("students_list").performScrollToNode(hasTestTag("save_student_btn"))
+        composeRule.onNodeWithTag("save_student_btn").performClick()
+        assertEquals("Vikram", addedStudentName)
 
-        // Switch to Attendance tab and verify rolling 1-month summary renders
+        // Tab 1: Face ID Enroll dashboard — shows Review OK/Reattempt + Not Enrolled list
         composeRule.onNodeWithTag("class_tab_1").performClick()
+        composeRule.onNodeWithTag("face_enroll_list").performScrollToNode(hasTestTag("enroll_reattempt_btn"))
+        composeRule.onNodeWithTag("enroll_reattempt_btn").performClick()
+        assertTrue(reattemptClicked)
+        composeRule.onNodeWithTag("enroll_ok_btn").performClick()
+        assertTrue(okClicked)
+
+        // Scroll to Not Enrolled student Owshik (STU005) and click Enroll
+        composeRule.onNodeWithTag("face_enroll_list").performScrollToNode(hasTestTag("enroll_btn_STU005"))
+        composeRule.onNodeWithTag("enroll_btn_STU005").performClick()
+        assertEquals("STU005", enrolledStudentId)
+
+        // Tab 2: Attendance (rolling 1-month summary)
+        composeRule.onNodeWithTag("class_tab_2").performClick()
         composeRule.onNodeWithText("Rolling 1-Month Attendance Summary").assertIsDisplayed()
 
-        // Switch to Syllabus & Q&A tabs
-        composeRule.onNodeWithTag("class_tab_2").performClick()
-        composeRule.onNodeWithText("Upload Course Syllabus").assertIsDisplayed()
+        // Tab 3 & Tab 4: Syllabus & Q&A
         composeRule.onNodeWithTag("class_tab_3").performClick()
+        composeRule.onNodeWithText("Upload Course Syllabus").assertIsDisplayed()
+        composeRule.onNodeWithTag("class_tab_4").performClick()
         composeRule.onNodeWithText("Ask in தமிழ் / English / Tanglish").assertIsDisplayed()
     }
 

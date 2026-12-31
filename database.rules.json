@@ -161,6 +161,94 @@
           ".validate": "false"
         }
       },
+      "enroll_decision": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".validate": "newData.hasChildren(['student_id', 'request_timestamp', 'attempt', 'decision', 'timestamp']) && newData.child('student_id').isString() && newData.child('student_id').val().length >= 1 && newData.child('student_id').val().length <= 30 && newData.child('request_timestamp').isNumber() && newData.child('attempt').isNumber() && newData.child('attempt').val() >= 1 && newData.child('attempt').val() <= 20 && newData.child('decision').isString() && (newData.child('decision').val() === 'accept' || newData.child('decision').val() === 'reattempt' || newData.child('decision').val() === 'cancel') && newData.child('timestamp').isNumber()",
+        "student_id": {
+          ".validate": "true"
+        },
+        "request_timestamp": {
+          ".validate": "true"
+        },
+        "attempt": {
+          ".validate": "true"
+        },
+        "decision": {
+          ".validate": "true"
+        },
+        "timestamp": {
+          ".validate": "true"
+        },
+        "$other": {
+          ".validate": "false"
+        }
+      },
+      "student_registry": {
+        "$student_id": {
+          ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+          ".validate": "newData.hasChildren(['id', 'name', 'class_year']) && newData.child('id').isString() && newData.child('id').val().length >= 1 && newData.child('id').val().length <= 30 && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 60 && newData.child('class_year').isString() && newData.child('class_year').val().length >= 1 && newData.child('class_year').val().length <= 30 && (!newData.child('roll_no').exists() || (newData.child('roll_no').isString() && newData.child('roll_no').val().length <= 30)) && (!newData.child('department').exists() || (newData.child('department').isString() && newData.child('department').val().length <= 60)) && (!newData.child('created_by').exists() || (newData.child('created_by').isString() && newData.child('created_by').val().length <= 80)) && (!newData.child('created_at').exists() || (newData.child('created_at').isString() && newData.child('created_at').val().length <= 40))",
+          "id": {
+            ".validate": "true"
+          },
+          "name": {
+            ".validate": "true"
+          },
+          "class_year": {
+            ".validate": "true"
+          },
+          "roll_no": {
+            ".validate": "true"
+          },
+          "department": {
+            ".validate": "true"
+          },
+          "created_by": {
+            ".validate": "true"
+          },
+          "created_at": {
+            ".validate": "true"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "assignments": {
+        "$id": {
+          ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || ((auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'staff') && data.exists() && newData.exists())",
+          ".validate": "newData.hasChildren(['title', 'class_name', 'mode', 'status']) && newData.child('title').isString() && newData.child('title').val().length >= 1 && newData.child('title').val().length <= 100 && newData.child('class_name').isString() && newData.child('class_name').val().length >= 1 && newData.child('class_name').val().length <= 40 && newData.child('mode').isString() && (newData.child('mode').val() === 'IDLE' || newData.child('mode').val() === 'TUTOR' || newData.child('mode').val() === 'ATTENDANCE' || newData.child('mode').val() === 'LAB_ASSISTANT' || newData.child('mode').val() === 'CIRCUIT_DEBUG' || newData.child('mode').val() === 'EXAM_PROCTOR' || newData.child('mode').val() === 'EMERGENCY_STOP') && newData.child('status').isString() && (newData.child('status').val() === 'ASSIGNED' || newData.child('status').val() === 'IN_PROGRESS' || newData.child('status').val() === 'COMPLETED' || newData.child('status').val() === 'CANCELLED') && (!newData.child('assigned_staff').exists() || (newData.child('assigned_staff').isString() && newData.child('assigned_staff').val().length <= 80)) && (!newData.child('time_slot').exists() || (newData.child('time_slot').isString() && newData.child('time_slot').val().length <= 30)) && (!newData.child('instructions').exists() || (newData.child('instructions').isString() && newData.child('instructions').val().length <= 300)) && (!newData.child('created_by').exists() || (newData.child('created_by').isString() && newData.child('created_by').val().length <= 80)) && (!newData.child('created_at').exists() || (newData.child('created_at').isString() && newData.child('created_at').val().length <= 40)) && ((auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (newData.child('title').val() === data.child('title').val() && newData.child('class_name').val() === data.child('class_name').val() && newData.child('mode').val() === data.child('mode').val() && newData.child('assigned_staff').val() === data.child('assigned_staff').val() && newData.child('time_slot').val() === data.child('time_slot').val() && newData.child('instructions').val() === data.child('instructions').val()))",
+          "title": {
+            ".validate": "true"
+          },
+          "class_name": {
+            ".validate": "true"
+          },
+          "mode": {
+            ".validate": "true"
+          },
+          "assigned_staff": {
+            ".validate": "true"
+          },
+          "time_slot": {
+            ".validate": "true"
+          },
+          "instructions": {
+            ".validate": "true"
+          },
+          "status": {
+            ".validate": "true"
+          },
+          "created_by": {
+            ".validate": "true"
+          },
+          "created_at": {
+            ".validate": "true"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
       "syllabus": {
         ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
         ".validate": "newData.hasChildren(['content']) && newData.child('content').isString() && newData.child('content').val().length <= 200000 && (!newData.child('title').exists() || (newData.child('title').isString() && newData.child('title').val().length <= 120)) && (!newData.child('uploaded_at').exists() || (newData.child('uploaded_at').isString() && newData.child('uploaded_at').val().length <= 40))",

@@ -42,6 +42,8 @@ ACTIONS = [
 ]
 PRIVILEGED_ACTIONS = ["safe_shutdown", "reboot"]
 BOOKING_STATUS = ["BOOKED", "IN_PROGRESS", "COMPLETED", "CANCELLED"]
+ASSIGNMENT_STATUS = ["ASSIGNED", "IN_PROGRESS", "COMPLETED", "CANCELLED"]
+ENROLL_DECISIONS = ["accept", "reattempt", "cancel"]
 
 
 def one_of(path: str, values: list[str]) -> str:
@@ -112,6 +114,51 @@ def build() -> dict:
             opt_str("class_year", 30),
             opt_str("image_b64", 300000),
             opt_num("timeout_per_step_sec", 3, 60),
+        ]
+    )
+    enroll_decision_validate = " && ".join(
+        [
+            "newData.hasChildren(['student_id', 'request_timestamp', 'attempt', 'decision', 'timestamp'])",
+            "newData.child('student_id').isString() && newData.child('student_id').val().length >= 1 && newData.child('student_id').val().length <= 30",
+            "newData.child('request_timestamp').isNumber()",
+            "newData.child('attempt').isNumber() && newData.child('attempt').val() >= 1 && newData.child('attempt').val() <= 20",
+            "newData.child('decision').isString()",
+            one_of("newData.child('decision')", ENROLL_DECISIONS),
+            "newData.child('timestamp').isNumber()",
+        ]
+    )
+    student_registry_validate = " && ".join(
+        [
+            "newData.hasChildren(['id', 'name', 'class_year'])",
+            "newData.child('id').isString() && newData.child('id').val().length >= 1 && newData.child('id').val().length <= 30",
+            "newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 60",
+            "newData.child('class_year').isString() && newData.child('class_year').val().length >= 1 && newData.child('class_year').val().length <= 30",
+            opt_str("roll_no", 30),
+            opt_str("department", 60),
+            opt_str("created_by", 80),
+            opt_str("created_at", 40),
+        ]
+    )
+    assignment_validate = " && ".join(
+        [
+            "newData.hasChildren(['title', 'class_name', 'mode', 'status'])",
+            "newData.child('title').isString() && newData.child('title').val().length >= 1 && newData.child('title').val().length <= 100",
+            "newData.child('class_name').isString() && newData.child('class_name').val().length >= 1 && newData.child('class_name').val().length <= 40",
+            "newData.child('mode').isString()",
+            one_of("newData.child('mode')", MODES),
+            "newData.child('status').isString()",
+            one_of("newData.child('status')", ASSIGNMENT_STATUS),
+            opt_str("assigned_staff", 80),
+            opt_str("time_slot", 30),
+            opt_str("instructions", 300),
+            opt_str("created_by", 80),
+            opt_str("created_at", 40),
+            f"({ADMIN} || (newData.child('title').val() === data.child('title').val() && "
+            "newData.child('class_name').val() === data.child('class_name').val() && "
+            "newData.child('mode').val() === data.child('mode').val() && "
+            "newData.child('assigned_staff').val() === data.child('assigned_staff').val() && "
+            "newData.child('time_slot').val() === data.child('time_slot').val() && "
+            "newData.child('instructions').val() === data.child('instructions').val()))",
         ]
     )
     booking_validate = " && ".join(
@@ -220,6 +267,37 @@ def build() -> dict:
                 "enroll_request": {".write": OPS, ".validate": enroll_validate, "images_b64": {
                     "$pose": {".validate": "newData.isString() && newData.val().length <= 300000"}
                 }, "$other": {".validate": "false"}},
+                "enroll_decision": {".write": OPS, ".validate": enroll_decision_validate, "$other": {".validate": "false"}},
+                "student_registry": {
+                    "$student_id": {
+                        ".write": OPS,
+                        ".validate": student_registry_validate,
+                        "id": {".validate": "true"},
+                        "name": {".validate": "true"},
+                        "class_year": {".validate": "true"},
+                        "roll_no": {".validate": "true"},
+                        "department": {".validate": "true"},
+                        "created_by": {".validate": "true"},
+                        "created_at": {".validate": "true"},
+                        "$other": {".validate": False},
+                    }
+                },
+                "assignments": {
+                    "$id": {
+                        ".write": f"{ADMIN} || ({STAFF} && data.exists() && newData.exists())",
+                        ".validate": assignment_validate,
+                        "title": {".validate": "true"},
+                        "class_name": {".validate": "true"},
+                        "mode": {".validate": "true"},
+                        "assigned_staff": {".validate": "true"},
+                        "time_slot": {".validate": "true"},
+                        "instructions": {".validate": "true"},
+                        "status": {".validate": "true"},
+                        "created_by": {".validate": "true"},
+                        "created_at": {".validate": "true"},
+                        "$other": {".validate": False},
+                    }
+                },
                 "syllabus": {".write": OPS, ".validate": syllabus_validate, "$other": {".validate": "false"}},
                 "config": {".write": ADMIN, ".validate": config_validate},
                 "bookings": {
@@ -240,6 +318,7 @@ def fix_manual_keys(rules: dict) -> dict:
         "command": ["mode", "location", "class_name", "timestamp"],
         "manual_control": ["action", "speed", "angle", "text", "enabled", "location", "class_name", "timestamp"],
         "enroll_request": ["student_id", "name", "class_year", "image_b64", "images_b64", "timestamp", "timeout_per_step_sec"],
+        "enroll_decision": ["student_id", "request_timestamp", "attempt", "decision", "timestamp"],
         "syllabus": ["title", "content", "uploaded_at"],
     }
     for node, keys in allowed.items():

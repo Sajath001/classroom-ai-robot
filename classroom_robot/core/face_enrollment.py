@@ -210,6 +210,9 @@ class FaceEnrollmentManager:
         self.audio = audio
         self.cloud = cloud
         self.analyzer = FacePoseAnalyzer()
+        # Staff-review session context (echoed in every status so the app can match its own request)
+        self.request_timestamp: Optional[int] = None
+        self.attempt: int = 1
 
     def _speak(self, msg: str) -> None:
         logger.info("[ENROLL] %s", msg)
@@ -238,6 +241,9 @@ class FaceEnrollmentManager:
             "captured_poses": captured_poses or [],
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
+        payload["attempt"] = self.attempt
+        if self.request_timestamp is not None:
+            payload["request_timestamp"] = self.request_timestamp
         if extra:
             payload.update(extra)
         if self.cloud is not None and hasattr(self.cloud, "upload_enrollment_status"):
@@ -340,8 +346,14 @@ class FaceEnrollmentManager:
         class_year: str = "",
         timeout_per_step_sec: float = 18.0,
         on_frame: Optional[Callable[[np.ndarray], None]] = None,
-    ) -> Dict[str, Any]:
-        """Run the full 3-step live camera enrollment: Blink Straight -> Left -> Right."""
+        commit: bool = True,
+    ) -> Any:
+        """
+        Run the full 3-step live camera enrollment: Blink Straight -> Left -> Right.
+
+        `commit=True`  -> saves the student immediately and returns the record (CLI / legacy).
+        `commit=False` -> only captures and returns `(frames_by_pose, pose_verified)` so staff can review.
+        """
         if self.camera is None:
             raise RuntimeError("Camera is required for guided 3-step face enrollment.")
 
@@ -401,6 +413,9 @@ class FaceEnrollmentManager:
             )
             time.sleep(0.35)
 
+        if not commit:
+            return captured_frames, pose_verified
+
         record = self.save_student_record(
             student_id=student_id,
             name=name,
@@ -421,6 +436,122 @@ class FaceEnrollmentManager:
             extra={"pose_verified": pose_verified},
         )
         return record
+
+    @staticmethod
+    def _preview_b64(frame_bgr: np.ndarray, width: int = 220) -> str:
+        """Small JPEG preview (Base64) of one captured pose for the staff review screen."""
+        h, w = frame_bgr.shape[:2]
+        scale = width / float(max(1, w))
+        small = cv2.resize(frame_bgr, (width, max(1, int(h * scale))))
+        ok, buf = cv2.imencode(".jpg", small, [int(cv2.IMWRITE_JPEG_QUALITY), 60])
+        return base64.b64encode(buf.tobytes()).decode("ascii") if ok else ""
+
+    @staticmethod
+    def _decision_for(
+        payload: Any, student_id: str, attempt: int, request_timestamp: Optional[int]
+    ) -> Optional[str]:
+        """Return accept/reattempt/cancel only if the decision belongs to THIS student, session and attempt."""
+        if not isinstance(payload, dict):
+            return None
+        if str(payload.get("student_id", "")) != str(student_id):
+            return None
+        if request_timestamp is not None and payload.get("request_timestamp") != request_timestamp:
+            return None
+        if payload.get("attempt") != attempt:
+            return None
+        decision = str(payload.get("decision", "")).strip().lower()
+        return decision if decision in ("accept", "reattempt", "cancel") else None
+
+    def enroll_with_review(
+        self,
+        student_id: str,
+        name: str,
+        class_year: str = "",
+        timeout_per_step_sec: float = 18.0,
+        decision_timeout_sec: float = 180.0,
+        max_attempts: int = 5,
+        request_timestamp: Optional[int] = None,
+        get_decision: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
+        poll_interval_sec: float = 1.0,
+        on_frame: Optional[Callable[[np.ndarray], None]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Staff-supervised Face ID enrollment:
+          capture 3 poses (blink straight / left / right) -> publish REVIEW photos ->
+          wait for staff: OK (save) | Reattempt (capture again) | Cancel.
+        Nothing is stored until staff taps OK.
+        """
+        self.request_timestamp = request_timestamp
+        if get_decision is None and self.cloud is not None:
+            get_decision = getattr(self.cloud, "get_enroll_decision", None)
+
+        for attempt in range(1, max(1, max_attempts) + 1):
+            self.attempt = attempt
+            frames, verified = self.enroll_student_guided_3step(
+                student_id=student_id,
+                name=name,
+                class_year=class_year,
+                timeout_per_step_sec=timeout_per_step_sec,
+                on_frame=on_frame,
+                commit=False,
+            )
+            previews = {pose: self._preview_b64(img) for pose, img in frames.items()}
+            self._speak("All three photos are captured. Please wait while staff checks them.")
+            self._publish_status(
+                student_id=student_id,
+                name=name,
+                step=3,
+                pose="review",
+                status="REVIEW",
+                instruction="Check the 3 photos. Tap OK to save this Face ID, or Reattempt to scan again.",
+                captured_poses=list(frames.keys()),
+                extra={"previews": previews, "pose_verified": verified},
+            )
+
+            decision: Optional[str] = None
+            deadline = time.monotonic() + max(0.2, decision_timeout_sec)
+            while time.monotonic() < deadline and get_decision is not None:
+                decision = self._decision_for(get_decision(), student_id, attempt, request_timestamp)
+                if decision:
+                    break
+                time.sleep(max(0.05, poll_interval_sec))
+
+            if decision == "accept":
+                record = self.save_student_record(
+                    student_id=student_id,
+                    name=name,
+                    frames_by_pose=frames,
+                    class_year=class_year,
+                    pose_verified=verified,
+                )
+                self._speak(f"Face ID saved. {name} is enrolled.")
+                self._publish_status(
+                    student_id, name, 3, "done", "COMPLETED",
+                    f"Enrolled {name} ({student_id}) with straight, left, and right photos.",
+                    list(frames.keys()), extra={"pose_verified": verified},
+                )
+                return record
+            if decision == "reattempt":
+                self._speak("Okay, let us try again.")
+                self._publish_status(
+                    student_id, name, 0, "restart", "REATTEMPT",
+                    "Starting reattempt. Look straight at the camera and blink.", [],
+                )
+                continue
+            if decision == "cancel":
+                self._publish_status(student_id, name, 0, "cancelled", "CANCELLED", "Enrollment cancelled by staff.", [])
+                return None
+            self._publish_status(
+                student_id, name, 0, "expired", "EXPIRED",
+                "No confirmation received from staff. Nothing was saved. Please enroll again.", [],
+            )
+            return None
+
+        self._publish_status(
+            student_id, name, 0, "failed", "FAILED",
+            f"Stopped after {max_attempts} attempts. Nothing was saved.", [],
+        )
+        return None
 
     def save_student_record(
         self,

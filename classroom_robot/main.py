@@ -46,6 +46,7 @@ class RobotState(str, Enum):
     LAB_ASSISTANT = "LAB_ASSISTANT"
     CIRCUIT_DEBUG = "CIRCUIT_DEBUG"
     EXAM_PROCTOR = "EXAM_PROCTOR"
+    FACE_ENROLL = "FACE_ENROLL"
     MANUAL_OVERRIDE = "MANUAL_OVERRIDE"
     EMERGENCY_STOP = "EMERGENCY_STOP"
 
@@ -430,6 +431,25 @@ class ClassroomRobotController:
     def _on_location_update(self, location: str) -> None:
         self.set_location(location, publish=False)
 
+    def _enter_face_enroll_state(self) -> None:
+        """Robot switches to the Face ID enrollment option: stop work, face forward, camera ready."""
+        with self._state_lock:
+            self._stop_active_mode()
+            self.motors.stop_drive()
+            self.state = RobotState.FACE_ENROLL
+        self.logger.info("State -> FACE_ENROLL (camera open for student Face ID scan).")
+        try:
+            self.motors.pan_to(0.0)
+            self.motors.center_chin()
+        except Exception as exc:  # never block enrollment on a servo hiccup
+            self.logger.debug("Pre-enroll servo centering skipped: %s", exc)
+
+    def _exit_face_enroll_state(self) -> None:
+        with self._state_lock:
+            if self.state == RobotState.FACE_ENROLL:
+                self.state = RobotState.IDLE
+        self.logger.info("Face ID enrollment finished -> IDLE.")
+
     def _on_enroll_request(self, req: Dict[str, Any]) -> None:
         """Handle real-time Tutor Face ID enrollment requests from Firebase."""
         name = str(req.get("name", "")).strip()
@@ -439,6 +459,7 @@ class ClassroomRobotController:
         class_year = str(req.get("class_year") or req.get("location") or self.current_location).strip()
         images_b64 = req.get("images_b64")
         single_b64 = req.get("image_b64")
+        req_ts = req.get("timestamp") if isinstance(req.get("timestamp"), (int, float)) else None
 
         def _worker() -> None:
             if not self._enroll_lock.acquire(blocking=False):
@@ -454,12 +475,31 @@ class ClassroomRobotController:
                     )
                 else:
                     timeout_sec = float(req.get("timeout_per_step_sec", 18.0))
-                    self.enroller.enroll_student_guided_3step(
-                        student_id=student_id,
-                        name=name,
-                        class_year=class_year,
-                        timeout_per_step_sec=timeout_sec,
+                    self.cloud.upload_enrollment_status(
+                        {
+                            "student_id": student_id,
+                            "name": name,
+                            "step": 0,
+                            "total_steps": 3,
+                            "pose": "starting",
+                            "status": "STARTING",
+                            "instruction": "Robot is switching to Face ID mode and opening the camera...",
+                            "captured_poses": [],
+                            "attempt": 1,
+                            "request_timestamp": req_ts,
+                        }
                     )
+                    self._enter_face_enroll_state()
+                    try:
+                        self.enroller.enroll_with_review(
+                            student_id=student_id,
+                            name=name,
+                            class_year=class_year,
+                            timeout_per_step_sec=timeout_sec,
+                            request_timestamp=req_ts,
+                        )
+                    finally:
+                        self._exit_face_enroll_state()
                 # Refresh AttendanceMode recognizer immediately so new student is active
                 att_mode = self.modes.get(RobotState.ATTENDANCE)
                 if att_mode is not None and hasattr(att_mode, "recognizer"):

@@ -287,6 +287,10 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             onTriggerMode = vm::triggerMode,
                             onSelectLocation = vm::setClassroomLocation,
                             onSelectLanguage = vm::setLanguageMode,
+                            onAssignWork = vm::assignRobotWork,
+                            onStartAssignment = vm::startAssignedWork,
+                            onCompleteAssignment = vm::completeAssignedWork,
+                            onCancelAssignment = vm::cancelAssignedWork,
                             onBookClass = vm::bookRobotForClass,
                             onStartBooking = vm::startBookedClass,
                             onCompleteBooking = vm::completeBooking,
@@ -309,7 +313,11 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                         )
                         AppTab.CLASSROOM -> ClassroomHubScreen(
                             uiState = uiState,
+                            onAddStudent = vm::addStudentProfile,
                             onEnrollStudent = vm::enrollStudentFaceId,
+                            onConfirmEnroll = vm::confirmFaceIdEnrollment,
+                            onReattemptEnroll = vm::reattemptFaceIdEnrollment,
+                            onCancelEnroll = vm::cancelFaceIdEnrollment,
                             onUploadSyllabus = vm::uploadSyllabus,
                             onDateChange = vm::setAttendanceDate,
                             onAskQuestion = vm::sendStudentQuestion,

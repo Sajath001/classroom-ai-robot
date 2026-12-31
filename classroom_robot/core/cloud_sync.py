@@ -245,6 +245,11 @@ class CloudSyncManager:
             return data.strip().upper()
         return None
 
+    def get_enroll_decision(self) -> Optional[Dict[str, Any]]:
+        """Staff decision (accept / reattempt / cancel) for the live Face ID review."""
+        data = self.get_node("robot/enroll_decision")
+        return data if isinstance(data, dict) else None
+
     def get_persisted_location(self) -> Optional[str]:
         """Read `/robot/location` from Firebase if already set."""
         data = self.get_node("robot/location")
