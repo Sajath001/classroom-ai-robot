@@ -166,6 +166,9 @@ def main() -> int:
         call("DELETE", "robot/bookings/test_own", admin["token"])
         call("DELETE", "robot/student_registry/STU_TEST_1", admin["token"])
         call("DELETE", "robot/assignments/test_asgn_1", admin["token"])
+        # Restore full /robot/status schema instead of leaving a minimal stub
+        from seed_database import build_robot_status_payload
+        call("PUT", "robot/status", robot["token"], build_robot_status_payload())
         requests.post(f"{AUTH_URL}/accounts:delete?key={api_key}", json={"idToken": attacker["token"]}, timeout=20)
 
     passed = sum(1 for ok, _ in results if ok)

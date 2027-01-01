@@ -181,6 +181,10 @@ class ClassroomRobotController:
                 self.cloud.upload_location(self.current_location)
 
         self.cloud.start_listening()
+        self._cached_sys_health = get_system_health()
+        self._cached_battery = self.battery.read()
+        self._cached_ultra_cm = self.ultrasonic.read_distance_cm()
+        self.publish_status_now(last_action="boot")
         self._telemetry_thread.start()
         mode_tag = "SIMULATION MODE (PC)" if config.SIMULATION_MODE else "RASPBERRY PI 5 HARDWARE"
         self.logger.info(
@@ -594,6 +598,8 @@ class ClassroomRobotController:
             "current_location": self.current_location,
             "drive_direction": motor_st["drive_direction"],
             "drive_speed_pct": int(round(config.MOTION.default_drive_speed * 100)),
+            "turn_speed_pct": int(round(config.MOTION.turn_speed * 100)),
+            "patrol_speed_pct": int(round(config.MOTION.patrol_speed * 100)),
             "active_drive_speed": motor_st["active_drive_speed"],
             "left_motor_pwm": motor_st["left_pwm"],
             "right_motor_pwm": motor_st["right_pwm"],
@@ -610,6 +616,7 @@ class ClassroomRobotController:
             "right_clearance": float(scan.get("right_clearance", 1.0)),
             "ultrasonic_cm": resolved_ultra,
             "camera_active": bool(getattr(self.camera, "is_running", True)),
+            "autofocus_enabled": config.CAMERA.enable_autofocus,
             "language_mode": config.AUDIO.language_mode,
             "tamil_voice": config.AUDIO.tamil_voice,
             "english_voice": config.AUDIO.english_voice,
