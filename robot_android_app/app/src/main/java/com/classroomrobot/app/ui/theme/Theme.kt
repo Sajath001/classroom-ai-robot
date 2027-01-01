@@ -1,7 +1,9 @@
 package com.classroomrobot.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -12,6 +14,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.classroomrobot.app.model.ThemeMode
 
@@ -41,19 +44,23 @@ data class RobotPalette(
     val error: Color,
     val progressTrack: Color,
     val orbPrimary: Color,
-    val orbSecondary: Color
+    val orbSecondary: Color,
+    val shadowAmbient: Color,
+    val shadowSpot: Color,
+    val navFloatingBg: Color,
+    val popupSurface: Color
 )
 
 val LightRobotPalette = RobotPalette(
     isDark = false,
     bgTop = Color(0xFFFFFFFF),
     bgMid = Color(0xFFFFF8F2),
-    bgBot = Color(0xFFF9EFEC),
-    cardSurface = Color(0xFAFFFFFF),
-    cardSurfaceElevated = Color(0xFFFFFBF7),
-    navSurface = Color(0xFAFFFFFF),
-    borderSubtle = Color(0xFFE5D8CE),
-    divider = Color(0x1F201A17),
+    bgBot = Color(0xFFF6ECE6),
+    cardSurface = Color(0xFCFFFFFF),
+    cardSurfaceElevated = Color(0xFFFFFAF5),
+    navSurface = Color(0xFCFFFFFF),
+    borderSubtle = Color(0xFFE6D8CD),
+    divider = Color(0x1D201A17),
     accent = Color(0xFFC2410C),          // 5.18:1 on white, 4.92:1 on #FFF8F2
     accentDeep = Color(0xFF9A3412),
     accentSoft = Color(0xFFFFDCC2),
@@ -64,19 +71,23 @@ val LightRobotPalette = RobotPalette(
     warning = Color(0xFF8A5300),         // 6.33:1 on white
     error = Color(0xFFB3261E),           // 6.54:1 on white
     progressTrack = Color(0xFFE7DDD8),
-    orbPrimary = Color(0x22EA580C),
-    orbSecondary = Color(0x16F59E0B)
+    orbPrimary = Color(0x28EA580C),
+    orbSecondary = Color(0x1CF59E0B),
+    shadowAmbient = Color(0x1F3A1E0A),
+    shadowSpot = Color(0x29C2410C),
+    navFloatingBg = Color(0xFCFFFFFF),
+    popupSurface = Color(0xFFFFFFFF)
 )
 
 val DarkRobotPalette = RobotPalette(
     isDark = true,
     bgTop = Color(0xFF141312),           // Warm charcoal (avoids pure #000000 glare)
     bgMid = Color(0xFF181614),
-    bgBot = Color(0xFF11100F),
-    cardSurface = Color(0xF21E1C1A),
-    cardSurfaceElevated = Color(0xFF262421),
-    navSurface = Color(0xF51A1816),
-    borderSubtle = Color(0xFF3D3631),
+    bgBot = Color(0xFF0F0E0D),
+    cardSurface = Color(0xF5201E1B),
+    cardSurfaceElevated = Color(0xFF282522),
+    navSurface = Color(0xF71C1A17),
+    borderSubtle = Color(0xFF433B35),
     divider = Color(0x26EDE0DB),
     accent = Color(0xFFFFB77C),          // 10.88:1 on #141312
     accentDeep = Color(0xFFEA7B2D),
@@ -88,8 +99,20 @@ val DarkRobotPalette = RobotPalette(
     warning = Color(0xFFFFC773),         // 11.06:1 on #1E1C1A
     error = Color(0xFFFFB4AB),           // 10.01:1 on #1E1C1A
     progressTrack = Color(0xFF363532),
-    orbPrimary = Color(0x22FF8A3D),
-    orbSecondary = Color(0x16FFB77C)
+    orbPrimary = Color(0x28FF8A3D),
+    orbSecondary = Color(0x1CFFB77C),
+    shadowAmbient = Color(0x66000000),
+    shadowSpot = Color(0x40FF8A3D),
+    navFloatingBg = Color(0xFA221F1C),
+    popupSurface = Color(0xFF24211E)
+)
+
+private val RobotShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(30.dp)
 )
 
 val LocalRobotPalette = staticCompositionLocalOf { LightRobotPalette }
@@ -205,6 +228,7 @@ fun ClassroomRobotTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = RobotTypography,
+            shapes = RobotShapes,
             content = content
         )
     }

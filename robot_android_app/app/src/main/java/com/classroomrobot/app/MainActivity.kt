@@ -22,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -31,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.classroomrobot.app.model.RobotMode
 import com.classroomrobot.app.model.ThemeMode
+import com.classroomrobot.app.ui.components.ElevatedPopupDialog
+import com.classroomrobot.app.ui.components.FloatingBottomNavBar
+import com.classroomrobot.app.ui.components.FloatingNavItem
 import com.classroomrobot.app.ui.components.GlossyBackground
 import com.classroomrobot.app.ui.screens.*
 import com.classroomrobot.app.ui.theme.ClassroomRobotTheme
@@ -120,13 +124,31 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
     GlossyBackground {
         Scaffold(
             containerColor = Color.Transparent,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = {
+                SnackbarHost(snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = if (p.isDark) Color(0xFF2B2724) else Color(0xFF1F1A17),
+                        contentColor = Color.White,
+                        actionColor = Color(0xFFFFB77C),
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .shadow(12.dp, RoundedCornerShape(16.dp))
+                    )
+                }
+            },
             topBar = {
-                Column {
+                Surface(
+                    color = p.navSurface,
+                    shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp),
+                    shadowElevation = if (p.isDark) 8.dp else 6.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = p.navSurface,
-                            scrolledContainerColor = p.navSurface,
+                            containerColor = Color.Transparent,
+                            scrolledContainerColor = Color.Transparent,
                             titleContentColor = p.textPrimary,
                             actionIconContentColor = p.accent
                         ),
@@ -207,7 +229,6 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             }
                         }
                     )
-                    HorizontalDivider(color = p.divider)
                 }
             },
             floatingActionButton = {
@@ -215,10 +236,16 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                     onClick = { vm.triggerMode(RobotMode.EMERGENCY_STOP) },
                     containerColor = Color(0xFFDC2626),
                     contentColor = Color.White,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 10.dp,
+                        pressedElevation = 4.dp,
+                        hoveredElevation = 14.dp
+                    ),
                     modifier = Modifier
                         .testTag("estop_fab")
-                        .border(1.5.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+                        .shadow(14.dp, RoundedCornerShape(20.dp), spotColor = Color(0xFFDC2626).copy(alpha = 0.55f))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(20.dp)),
                     icon = { Icon(Icons.Default.Warning, contentDescription = "Emergency Stop") },
                     text = {
                         Text(
@@ -229,51 +256,29 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                 )
             },
             bottomBar = {
-                Column {
-                    HorizontalDivider(color = p.divider)
-                    NavigationBar(containerColor = p.navSurface) {
-                        AppTab.entries.forEach { tab ->
-                            val icon = when (tab) {
+                val navItems = remember(alertCount) {
+                    AppTab.entries.map { tab ->
+                        FloatingNavItem(
+                            id = tab.name.lowercase(),
+                            label = tab.label,
+                            icon = when (tab) {
                                 AppTab.HOME -> Icons.Default.Home
                                 AppTab.DRIVE -> Icons.Default.PlayArrow
                                 AppTab.CLASSROOM -> Icons.Default.Star
                                 AppTab.LAB -> Icons.Default.Warning
                                 AppTab.SETTINGS -> Icons.Default.Settings
-                            }
-                            NavigationBarItem(
-                                selected = selectedTab == tab,
-                                onClick = { selectedTab = tab },
-                                modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
-                                icon = {
-                                    if (tab == AppTab.LAB && alertCount > 0) {
-                                        BadgedBox(
-                                            badge = {
-                                                Badge(
-                                                    containerColor = Color(0xFFDC2626),
-                                                    contentColor = Color.White
-                                                ) {
-                                                    Text(if (alertCount > 9) "9+" else "$alertCount")
-                                                }
-                                            }
-                                        ) {
-                                            Icon(icon, contentDescription = tab.label)
-                                        }
-                                    } else {
-                                        Icon(icon, contentDescription = tab.label)
-                                    }
-                                },
-                                label = { Text(tab.label, maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = p.accent,
-                                    selectedTextColor = p.accent,
-                                    indicatorColor = p.accentSoft,
-                                    unselectedIconColor = p.textMuted,
-                                    unselectedTextColor = p.textMuted
-                                )
-                            )
-                        }
+                            },
+                            badgeCount = if (tab == AppTab.LAB) alertCount else 0
+                        )
                     }
                 }
+                FloatingBottomNavBar(
+                    items = navItems,
+                    selectedId = selectedTab.name.lowercase(),
+                    onSelect = { id ->
+                        AppTab.entries.firstOrNull { it.name.lowercase() == id }?.let { selectedTab = it }
+                    }
+                )
             }
         ) { padding ->
             Column(modifier = Modifier.padding(padding).fillMaxSize()) {
@@ -290,25 +295,18 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                 }
 
                 uiState.unreadNotificationBanner?.let { notif ->
-                    AlertDialog(
-                        onDismissRequest = { vm.dismissNotificationBanner() },
-                        title = {
-                            Text(
-                                notif.title,
-                                color = if (notif.severity == "CRITICAL") p.error else p.warning,
-                                fontWeight = FontWeight.Bold
-                            )
+                    ElevatedPopupDialog(
+                        title = notif.title,
+                        message = "${notif.message}\n\nAlert Type: ${notif.type}",
+                        accentColor = if (notif.severity == "CRITICAL") p.error else p.warning,
+                        icon = Icons.Default.Warning,
+                        confirmText = "Inspect",
+                        dismissText = "Dismiss",
+                        onConfirm = {
+                            vm.dismissNotificationBanner()
+                            selectedTab = AppTab.LAB
                         },
-                        text = { Text("${notif.message}\n\nType: ${notif.type}") },
-                        confirmButton = {
-                            Button(onClick = {
-                                vm.dismissNotificationBanner()
-                                selectedTab = AppTab.LAB
-                            }) { Text("Inspect") }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { vm.dismissNotificationBanner() }) { Text("Dismiss") }
-                        }
+                        onDismiss = { vm.dismissNotificationBanner() }
                     )
                 }
 

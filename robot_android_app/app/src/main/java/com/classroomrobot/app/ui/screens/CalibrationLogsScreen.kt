@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,6 +18,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.classroomrobot.app.model.*
+import com.classroomrobot.app.ui.components.ElevatedPopupDialog
 import com.classroomrobot.app.ui.components.GlossyButton
 import com.classroomrobot.app.ui.components.GlossyCard
 import com.classroomrobot.app.ui.components.SectionHeader
@@ -53,29 +56,18 @@ fun CalibrationLogsScreen(
     }
 
     pendingPowerAction?.let { action ->
-        AlertDialog(
-            onDismissRequest = { pendingPowerAction = null },
-            title = {
-                Text(
-                    if (action == "reboot") "Confirm Safe Reboot" else "Confirm Safe Shutdown",
-                    color = p.error,
-                    fontWeight = FontWeight.Bold
-                )
+        ElevatedPopupDialog(
+            title = if (action == "reboot") "Confirm Safe Reboot" else "Confirm Safe Shutdown",
+            message = "This will stop all robot motors and safely ${if (action == "reboot") "reboot" else "power off"} the Raspberry Pi 5.",
+            accentColor = p.error,
+            icon = Icons.Default.Warning,
+            confirmText = if (action == "reboot") "Reboot Pi 5" else "Shut Down",
+            dismissText = "Cancel",
+            onConfirm = {
+                onPowerAction(action)
+                pendingPowerAction = null
             },
-            text = {
-                Text("This will stop all robot motors and safely ${if (action == "reboot") "reboot" else "power off"} the Raspberry Pi 5.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onPowerAction(action)
-                        pendingPowerAction = null
-                    }
-                ) { Text("Confirm") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingPowerAction = null }) { Text("Cancel") }
-            }
+            onDismiss = { pendingPowerAction = null }
         )
     }
 
