@@ -812,7 +812,12 @@ private fun AttendanceSubScreen(
         }
 
         item {
-            SectionHeader(title = "Daily Attendance Roster", subtitle = "Filter by YYYY-MM-DD")
+            SectionHeader(
+                title = "Daily Attendance Roster",
+                subtitle = if (uiState.snapshot.availableAttendanceDates.isNotEmpty())
+                    "Showing ${report.date} • Tap any saved Firebase date below"
+                else "Filter by YYYY-MM-DD"
+            )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = dateInput,
@@ -827,6 +832,24 @@ private fun AttendanceSubScreen(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.height(54.dp)
                 ) { Text("Load") }
+            }
+            if (uiState.snapshot.availableAttendanceDates.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                ) {
+                    uiState.snapshot.availableAttendanceDates.take(10).forEach { savedDate ->
+                        FilterChip(
+                            selected = report.date == savedDate,
+                            onClick = {
+                                dateInput = savedDate
+                                onDateChange(savedDate)
+                            },
+                            label = { Text(savedDate, maxLines = 1) }
+                        )
+                    }
+                }
             }
         }
 

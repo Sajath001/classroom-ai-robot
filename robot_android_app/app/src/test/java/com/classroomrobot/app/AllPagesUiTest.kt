@@ -67,6 +67,7 @@ class AllPagesUiTest {
             }
         }
 
+        composeRule.onNodeWithTag("app_logo_hero").assertIsDisplayed()
         composeRule.onNodeWithText("Classroom AI Robot").assertIsDisplayed()
         composeRule.onNodeWithTag("login_theme_btn").performClick()
         assertTrue(themeCycled)

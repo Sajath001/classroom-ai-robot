@@ -1,14 +1,13 @@
 package com.classroomrobot.app.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
@@ -17,13 +16,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.classroomrobot.app.R
 import com.classroomrobot.app.data.ConnectionConfig
 import com.classroomrobot.app.model.ThemeMode
 import com.classroomrobot.app.model.UserRole
@@ -85,24 +86,16 @@ fun LoginScreen(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(92.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(p.accent.copy(alpha = 0.28f), p.accentSoft.copy(alpha = 0.50f))
-                    )
-                )
-                .border(
-                    2.dp,
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.75f), p.accent.copy(alpha = 0.45f))),
-                    CircleShape
-                )
+                .size(98.dp)
+                .shadow(10.dp, RoundedCornerShape(26.dp), ambientColor = p.accent.copy(alpha = 0.35f))
+                .clip(RoundedCornerShape(26.dp))
+                .border(2.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(26.dp))
+                .testTag("app_logo_hero")
         ) {
-            Icon(
-                imageVector = Icons.Default.Build,
-                contentDescription = null,
-                tint = p.accent,
-                modifier = Modifier.size(44.dp)
+            Image(
+                painter = painterResource(id = R.drawable.ic_app_logo),
+                contentDescription = "Classroom AI Robot Logo",
+                modifier = Modifier.fillMaxSize()
             )
         }
 
@@ -136,6 +129,8 @@ fun LoginScreen(
                         if (useDemoMode) {
                             email = "admin@classroom-robot.app"
                             password = "Admin@123"
+                        } else if (email.isBlank() || email == "staff01@classroom-robot.app") {
+                            email = "sajathbw@gmail.com"
                         }
                         onClearError()
                     },
@@ -150,6 +145,8 @@ fun LoginScreen(
                         if (useDemoMode) {
                             email = "staff01@classroom-robot.app"
                             password = "Staff@123"
+                        } else if (email.isBlank() || email == "sajathbw@gmail.com") {
+                            email = "staff01@classroom-robot.app"
                         }
                         onClearError()
                     },

@@ -101,8 +101,16 @@ fun ControlHomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     StatusPill(
-                        label = if (status.online) "ONLINE" else "OFFLINE",
-                        color = if (status.online) p.success else p.error,
+                        label = when {
+                            status.online -> "ROBOT ONLINE"
+                            uiState.firebaseConnected -> "DB LIVE • STANDBY"
+                            else -> "OFFLINE"
+                        },
+                        color = when {
+                            status.online -> p.success
+                            uiState.firebaseConnected -> p.accent
+                            else -> p.error
+                        },
                         showDot = true
                     )
                     StatusPill(label = availabilityLabel, color = availabilityColor, showDot = true)

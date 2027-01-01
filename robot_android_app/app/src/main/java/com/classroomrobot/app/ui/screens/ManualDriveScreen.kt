@@ -92,9 +92,17 @@ fun ManualDriveScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StatusPill(
-                    label = if (status.online) "FIREBASE LIVE" else "OFFLINE",
-                    color = if (status.online) p.success else p.error,
-                    showDot = status.online
+                    label = when {
+                        status.online -> "FIREBASE LIVE"
+                        uiState.firebaseConnected -> "DB SYNCED"
+                        else -> "OFFLINE"
+                    },
+                    color = when {
+                        status.online -> p.success
+                        uiState.firebaseConnected -> p.accent
+                        else -> p.error
+                    },
+                    showDot = status.online || uiState.firebaseConnected
                 )
                 StatusPill(
                     label = controls.activeMode,

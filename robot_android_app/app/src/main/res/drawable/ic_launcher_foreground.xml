@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Neck / Collar -->
+    <path
+        android:fillColor="#FFCBD5E1"
+        android:pathData="M45,70 L63,70 L63,78 C63,80 61,81 59,81 L49,81 C47,81 45,80 45,78 Z" />
+    <!-- Shoulders / Torso top silhouette -->
+    <path
+        android:fillColor="#FFF8FAFC"
+        android:pathData="M31,88 C31,79 39,75 54,75 C69,75 77,79 77,88 L77,92 L31,92 Z" />
+    <!-- Torso central glowing indicator bar -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M52,80 L56,80 L56,90 L52,90 Z" />
+
+    <!-- Side ear pods -->
+    <path
+        android:fillColor="#FFE2E8F0"
+        android:pathData="M23,44 C20,44 19,46 19,49 L19,57 C19,60 20,62 23,62 L27,62 L27,44 Z" />
+    <path
+        android:fillColor="#FFE2E8F0"
+        android:pathData="M85,44 C88,44 89,46 89,49 L89,57 C89,60 88,62 85,62 L81,62 L81,44 Z" />
+
+    <!-- Main Rounded White Robot Head Shell -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M36,27 L72,27 C79.5,27 84,32 84,40 L84,60 C84,67.5 79.5,72 72,72 L36,72 C28.5,72 24,67.5 24,60 L24,40 C24,32 28.5,27 36,27 Z" />
+
+    <!-- Dark OLED Visor Screen -->
+    <path
+        android:fillColor="#FF0F172A"
+        android:pathData="M35,36 L73,36 C76.8,36 79,38.5 79,42.5 L79,56.5 C79,60.5 76.8,63 73,63 L35,63 C31.2,63 29,60.5 29,56.5 L29,42.5 C29,38.5 31.2,36 35,36 Z" />
+
+    <!-- Glossy visor reflection -->
+    <path
+        android:fillColor="#1AFFFFFF"
+        android:pathData="M35,37 L73,37 C76,37 78,39 78,42 L78,45 C65,48 43,48 30,45 L30,42 C30,39 32,37 35,37 Z" />
+
+    <!-- Left Glowing AI Ring Eye -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M41,44 A5.5,5.5 0 1,1 40.9,44 Z"
+        android:strokeWidth="2.8"
+        android:strokeColor="#FF38BDF8" />
+    <path
+        android:fillColor="#FFE0F2FE"
+        android:pathData="M41,47.5 A2,2 0 1,1 40.9,47.5 Z" />
+
+    <!-- Right Glowing AI Ring Eye -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M67,44 A5.5,5.5 0 1,1 66.9,44 Z"
+        android:strokeWidth="2.8"
+        android:strokeColor="#FF38BDF8" />
+    <path
+        android:fillColor="#FFE0F2FE"
+        android:pathData="M67,47.5 A2,2 0 1,1 66.9,47.5 Z" />
+
+    <!-- Center Pi Camera Module 3 Lens -->
+    <path
+        android:fillColor="#FF1E293B"
+        android:pathData="M54,45.5 A4,4 0 1,1 53.9,45.5 Z"
+        android:strokeWidth="1.4"
+        android:strokeColor="#FFF97316" />
+    <path
+        android:fillColor="#FFFDBA74"
+        android:pathData="M54,48 A1.5,1.5 0 1,1 53.9,48 Z" />
+
+    <!-- Speaker Grille Dots on Chin -->
+    <path
+        android:fillColor="#FF94A3B8"
+        android:pathData="M48,67.5 A1.2,1.2 0 1,1 47.9,67.5 Z M52,67.5 A1.2,1.2 0 1,1 51.9,67.5 Z M56,67.5 A1.2,1.2 0 1,1 55.9,67.5 Z M60,67.5 A1.2,1.2 0 1,1 59.9,67.5 Z" />
+</vector>

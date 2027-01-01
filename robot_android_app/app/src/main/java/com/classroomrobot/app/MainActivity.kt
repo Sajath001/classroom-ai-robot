@@ -6,6 +6,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -118,35 +120,58 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             actionIconContentColor = p.accent
                         ),
                         title = {
-                            Column {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(if (uiState.snapshot.status.online) p.success else p.error)
-                                    )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_app_logo),
+                                    contentDescription = "Classroom AI Robot Logo",
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                )
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    when {
+                                                        uiState.snapshot.status.online -> p.success
+                                                        uiState.firebaseConnected -> p.accent
+                                                        else -> p.error
+                                                    }
+                                                )
+                                        )
+                                        Text(
+                                            "Classroom AI Robot",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    val syncTag = when {
+                                        uiState.connection.demoMode -> "DEMO"
+                                        uiState.firebaseConnected -> "DB SYNCED"
+                                        else -> "CONNECTING..."
+                                    }
+                                    val userLine = uiState.currentUser?.let {
+                                        "${it.role.label} • ${uiState.snapshot.status.currentLocation} • $syncTag"
+                                    } ?: syncTag
                                     Text(
-                                        "Classroom AI Robot",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        userLine,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = p.textMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                val userLine = uiState.currentUser?.let {
-                                    "${it.name} • ${it.role.label} • ${uiState.snapshot.status.currentLocation}"
-                                } ?: uiState.userRole.label
-                                Text(
-                                    userLine,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = p.textMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         },
                         actions = {

@@ -23,9 +23,12 @@ data class ConnectionConfig(
 )
 
 data class RobotSnapshot(
+    val firebaseSynced: Boolean = false,
     val status: RobotStatus = RobotStatus(),
+    val config: RobotConfig = RobotConfig(),
     val commandAck: CommandAck = CommandAck(),
     val attendance: AttendanceReport = AttendanceReport(),
+    val availableAttendanceDates: List<String> = emptyList(),
     val monthlySummary: MonthlyAttendanceSummary = MonthlyAttendanceSummary(),
     val enrollmentStatus: EnrollmentStatus = EnrollmentStatus(),
     val enrolledStudents: List<EnrolledStudent> = emptyList(),
@@ -94,6 +97,9 @@ class RobotRepository(
             val nowIso = Instant.now().toString()
             return@withContext Result.success(
                 demoState.copy(
+                    firebaseSynced = true,
+                    config = demoConfig,
+                    availableAttendanceDates = listOf(demoState.attendance.date),
                     status = demoState.status.copy(
                         online = true,
                         uptimeSec = uptime,
@@ -105,46 +111,71 @@ class RobotRepository(
         }
 
         runCatching {
-            val statusJson = httpGetJson(conn, "robot/status")
-            val locationJson = httpGetJson(conn, "robot/location")
-            val headJson = httpGetJson(conn, "robot/head_state")
-            val ackJson = httpGetJson(conn, "robot/command_ack")
-            val attJson = httpGetJson(conn, "robot/attendance/$attendanceDate")
-            val summaryJson = httpGetJson(conn, "robot/attendance_summary")
-            val enrollStatusJson = httpGetJson(conn, "robot/enrollment_status")
-            val studentsJson = httpGetJson(conn, "robot/students")
-            val registryJson = httpGetJson(conn, "robot/student_registry")
-            val bookingsJson = httpGetJson(conn, "robot/bookings")
-            val assignmentsJson = httpGetJson(conn, "robot/assignments")
-            val liveCamJson = httpGetJson(conn, "robot/live_camera")
-            val qaJson = httpGetJson(conn, "robot/qa_history")
-            val delivJson = httpGetJson(conn, "robot/deliveries")
-            val circuitJson = httpGetJson(conn, "robot/circuit_debug")
-            val alertJson = httpGetJson(conn, "robot/alerts")
-            val notifJson = httpGetJson(conn, "robot/notifications")
-            val logsJson = httpGetJson(conn, "robot/logs")
+            // Single atomic GET /robot.json avoids 19 sequential TLS calls & syncs all nodes cleanly
+            val robotJson = httpGetJson(conn, "robot")
             val usersJson = if (role == UserRole.ADMIN) httpGetJson(conn, "users") else null
-
-            RobotSnapshot(
-                status = parseStatus(statusJson, locationJson, headJson),
-                commandAck = parseCommandAck(ackJson),
-                attendance = parseAttendance(attJson, attendanceDate),
-                monthlySummary = parseMonthlySummary(summaryJson),
-                enrollmentStatus = parseEnrollmentStatus(enrollStatusJson),
-                enrolledStudents = parseEnrolledStudents(studentsJson),
-                studentRegistry = parseStudentRegistry(registryJson),
-                bookings = parseBookings(bookingsJson),
-                assignments = parseAssignments(assignmentsJson),
-                liveCamera = parseLiveCamera(liveCamJson),
-                qaHistory = parseQaHistory(qaJson),
-                deliveries = parseDeliveries(delivJson),
-                circuitDebugs = parseCircuitDebugs(circuitJson),
-                alerts = parseAlerts(alertJson),
-                notifications = parseNotifications(notifJson),
-                managedUsers = parseManagedUsers(usersJson),
-                logs = parseLogs(logsJson)
-            )
+            parseFullRobotSnapshot(robotJson, usersJson, attendanceDate)
         }
+    }
+
+    internal fun parseFullRobotSnapshot(
+        robotJson: JSONObject?,
+        usersJson: JSONObject?,
+        attendanceDate: String
+    ): RobotSnapshot {
+        val statusJson = robotJson?.optJSONObject("status")
+        val locationJson = robotJson?.optJSONObject("location")
+        val headJson = robotJson?.optJSONObject("head_state")
+        val ackJson = robotJson?.optJSONObject("command_ack")
+        val configJson = robotJson?.optJSONObject("config")
+        val allAttJson = robotJson?.optJSONObject("attendance")
+        val availableDates = if (allAttJson == null) {
+            emptyList()
+        } else {
+            allAttJson.keys().asSequence().sortedDescending().toList()
+        }
+        val resolvedDate = when {
+            allAttJson?.optJSONObject(attendanceDate) != null -> attendanceDate
+            availableDates.isNotEmpty() -> availableDates.first()
+            else -> attendanceDate
+        }
+        val attJson = allAttJson?.optJSONObject(resolvedDate)
+        val summaryJson = robotJson?.optJSONObject("attendance_summary")
+        val enrollStatusJson = robotJson?.optJSONObject("enrollment_status")
+        val studentsJson = robotJson?.optJSONObject("students")
+        val registryJson = robotJson?.optJSONObject("student_registry")
+        val bookingsJson = robotJson?.optJSONObject("bookings")
+        val assignmentsJson = robotJson?.optJSONObject("assignments")
+        val liveCamJson = robotJson?.optJSONObject("live_camera")
+        val qaJson = robotJson?.optJSONObject("qa_history")
+        val delivJson = robotJson?.optJSONObject("deliveries")
+        val circuitJson = robotJson?.optJSONObject("circuit_debug")
+        val alertJson = robotJson?.optJSONObject("alerts")
+        val notifJson = robotJson?.optJSONObject("notifications")
+        val logsJson = robotJson?.optJSONObject("logs")
+
+        return RobotSnapshot(
+            firebaseSynced = true,
+            status = parseStatus(statusJson, locationJson, headJson),
+            config = parseConfig(configJson),
+            commandAck = parseCommandAck(ackJson),
+            attendance = parseAttendance(attJson, resolvedDate),
+            availableAttendanceDates = availableDates,
+            monthlySummary = parseMonthlySummary(summaryJson),
+            enrollmentStatus = parseEnrollmentStatus(enrollStatusJson),
+            enrolledStudents = parseEnrolledStudents(studentsJson),
+            studentRegistry = parseStudentRegistry(registryJson),
+            bookings = parseBookings(bookingsJson),
+            assignments = parseAssignments(assignmentsJson),
+            liveCamera = parseLiveCamera(liveCamJson),
+            qaHistory = parseQaHistory(qaJson),
+            deliveries = parseDeliveries(delivJson),
+            circuitDebugs = parseCircuitDebugs(circuitJson),
+            alerts = parseAlerts(alertJson),
+            notifications = parseNotifications(notifJson),
+            managedUsers = parseManagedUsers(usersJson),
+            logs = parseLogs(logsJson)
+        )
     }
 
     suspend fun sendModeCommand(
@@ -846,17 +877,20 @@ class RobotRepository(
         val url = URL(buildUrl(conn, path))
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 6000
-            readTimeout = 6000
+            connectTimeout = 10_000
+            readTimeout = 10_000
         }
         return try {
             val code = connection.responseCode
             if (code == 401 || code == 403) {
-                throw SecurityException("Firebase HTTP $code (auth required or denied)")
+                val errBody = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw SecurityException("Firebase HTTP $code${if (errBody.isNotBlank()) ": $errBody" else ""}")
             }
-            if (code !in 200..299) return null
+            if (code !in 200..299) {
+                throw IllegalStateException("Firebase HTTP $code on GET $path")
+            }
             val text = connection.inputStream.bufferedReader().use { it.readText() }.trim()
-            if (text.isBlank() || text == "null") null else JSONObject(text)
+            if (text.isBlank() || text == "null" || !text.startsWith("{")) null else JSONObject(text)
         } finally {
             connection.disconnect()
         }
@@ -869,8 +903,8 @@ class RobotRepository(
             requestMethod = actualMethod
             if (method == "PATCH") setRequestProperty("X-HTTP-Method-Override", "PATCH")
             doOutput = true
-            connectTimeout = 6000
-            readTimeout = 6000
+            connectTimeout = 10_000
+            readTimeout = 10_000
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
         }
         try {
@@ -879,7 +913,8 @@ class RobotRepository(
             }
             val code = connection.responseCode
             if (code !in 200..299) {
-                throw IllegalStateException("Firebase HTTP $code on $method $path")
+                val errBody = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw IllegalStateException("Firebase HTTP $code on $method $path${if (errBody.isNotBlank()) ": $errBody" else ""}")
             }
         } finally {
             connection.disconnect()
@@ -999,8 +1034,32 @@ class RobotRepository(
         if (iso.isBlank()) return false
         return runCatching {
             val ageSec = (System.currentTimeMillis() - Instant.parse(iso).toEpochMilli()) / 1000.0
-            ageSec < 25.0
-        }.getOrDefault(true)
+            ageSec in -30.0..30.0
+        }.getOrDefault(false)
+    }
+
+    private fun parseConfig(json: JSONObject?): RobotConfig {
+        if (json == null) return RobotConfig()
+        val d = RobotConfig()
+        return RobotConfig(
+            defaultDriveSpeed = json.optDouble("default_drive_speed", d.defaultDriveSpeed.toDouble()).toFloat(),
+            turnSpeed = json.optDouble("turn_speed", d.turnSpeed.toDouble()).toFloat(),
+            patrolSpeed = json.optDouble("patrol_speed", d.patrolSpeed.toDouble()).toFloat(),
+            headLiftSpeed = json.optDouble("head_lift_speed", d.headLiftSpeed.toDouble()).toFloat(),
+            headLiftUpSec = json.optDouble("head_lift_up_sec", d.headLiftUpSec.toDouble()).toFloat(),
+            headLiftDownSec = json.optDouble("head_lift_down_sec", d.headLiftDownSec.toDouble()).toFloat(),
+            servoStepDeg = json.optInt("servo_step_deg", d.servoStepDeg),
+            chinUpAngle = json.optDouble("chin_up_angle", d.chinUpAngle.toDouble()).toFloat(),
+            chinDownAngle = json.optDouble("chin_down_angle", d.chinDownAngle.toDouble()).toFloat(),
+            labBenchDriveSec = json.optDouble("lab_bench_drive_sec", d.labBenchDriveSec.toDouble()).toFloat(),
+            manualDriveTimeoutSec = json.optDouble("manual_drive_timeout_sec", d.manualDriveTimeoutSec.toDouble()).toFloat(),
+            languageMode = json.optString("language_mode", d.languageMode),
+            tamilVoice = json.optString("tamil_voice", d.tamilVoice),
+            englishVoice = json.optString("english_voice", d.englishVoice),
+            enableResearch = json.optBoolean("enable_research", d.enableResearch),
+            obstacleAvoidanceEnabled = json.optBoolean("obstacle_avoidance_enabled", d.obstacleAvoidanceEnabled),
+            obstacleBackupSec = json.optDouble("obstacle_backup_sec", d.obstacleBackupSec.toDouble()).toFloat()
+        )
     }
 
     private fun parseCommandAck(json: JSONObject?): CommandAck {

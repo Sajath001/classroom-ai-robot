@@ -37,6 +37,8 @@ data class RobotUiState(
     val activeDriveDirection: String? = null,
     val liveCameraEnabled: Boolean = true,
     val liveCameraTick: Int = 0,
+    val firebaseConnected: Boolean = false,
+    val lastSyncTime: String = "",
     val toastMessage: String? = null,
     val errorMessage: String? = null,
     val lastNotificationIdSeen: String? = null,
@@ -57,6 +59,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     private var driveHeartbeatJob: Job? = null
     private var isDraggingPan: Boolean = false
     private var isDraggingChin: Boolean = false
+    private var hasLoadedRemoteConfig: Boolean = false
 
     private fun loadInitialState(): RobotUiState {
         val demo = store.getBoolean(SecureSessionStore.KEY_DEMO_MODE, false)
@@ -164,12 +167,15 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         stopManualDrive()
         refreshToken = ""
         tokenExpiryMs = 0L
+        hasLoadedRemoteConfig = false
         store.clearSession()
         _uiState.update {
             it.copy(
                 isLoggedIn = false,
                 currentUser = null,
                 loginError = null,
+                firebaseConnected = false,
+                lastSyncTime = "",
                 connection = it.connection.copy(authToken = ""),
                 unreadNotificationBanner = null
             )
@@ -195,41 +201,54 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         pollingJob?.cancel()
         pollingJob = viewModelScope.launch {
             while (isActive) {
-                refreshNow()
-                delay(1000L)
+                refreshNowSuspend()
+                delay(1200L)
             }
         }
     }
 
     fun refreshNow() {
-        viewModelScope.launch {
-            ensureFreshToken()
-            val state = _uiState.value
-            repository.fetchSnapshot(state.connection, state.selectedAttendanceDate, state.userRole)
-                .onSuccess { snap ->
-                    val newestNotif = snap.notifications.firstOrNull()
-                    val prevId = _uiState.value.lastNotificationIdSeen
-                    val banner = if (newestNotif != null && prevId != null && newestNotif.id != prevId) {
-                        newestNotif
-                    } else {
-                        _uiState.value.unreadNotificationBanner
-                    }
-                    _uiState.update {
-                        it.copy(
-                            snapshot = snap,
-                            panAngle = if (isDraggingPan) it.panAngle else snap.status.controls.panAngleDeg,
-                            chinAngle = if (isDraggingChin) it.chinAngle else snap.status.controls.chinAngleDeg,
-                            errorMessage = null,
-                            lastNotificationIdSeen = newestNotif?.id ?: prevId,
-                            unreadNotificationBanner = banner,
-                            liveCameraTick = if (it.liveCameraEnabled) it.liveCameraTick + 1 else it.liveCameraTick
-                        )
-                    }
+        viewModelScope.launch { refreshNowSuspend() }
+    }
+
+    private suspend fun refreshNowSuspend() {
+        ensureFreshToken()
+        val state = _uiState.value
+        repository.fetchSnapshot(state.connection, state.selectedAttendanceDate, state.userRole)
+            .onSuccess { snap ->
+                val newestNotif = snap.notifications.firstOrNull()
+                val prevId = _uiState.value.lastNotificationIdSeen
+                val banner = if (newestNotif != null && prevId != null && newestNotif.id != prevId) {
+                    newestNotif
+                } else {
+                    _uiState.value.unreadNotificationBanner
                 }
-                .onFailure { err ->
-                    _uiState.update { it.copy(errorMessage = err.message ?: "Firebase sync failed") }
+                val shouldAdoptConfig = !hasLoadedRemoteConfig
+                hasLoadedRemoteConfig = true
+                _uiState.update {
+                    it.copy(
+                        snapshot = snap,
+                        config = if (shouldAdoptConfig) snap.config else it.config,
+                        driveSpeed = if (shouldAdoptConfig) snap.config.defaultDriveSpeed else it.driveSpeed,
+                        panAngle = if (isDraggingPan) it.panAngle else snap.status.controls.panAngleDeg,
+                        chinAngle = if (isDraggingChin) it.chinAngle else snap.status.controls.chinAngleDeg,
+                        firebaseConnected = snap.firebaseSynced,
+                        lastSyncTime = Instant.now().toString().substringAfter("T").take(8),
+                        errorMessage = null,
+                        lastNotificationIdSeen = newestNotif?.id ?: prevId,
+                        unreadNotificationBanner = banner,
+                        liveCameraTick = if (it.liveCameraEnabled) it.liveCameraTick + 1 else it.liveCameraTick
+                    )
                 }
-        }
+            }
+            .onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        firebaseConnected = false,
+                        errorMessage = err.message ?: "Firebase sync failed"
+                    )
+                }
+            }
     }
 
     fun dismissNotificationBanner() {
