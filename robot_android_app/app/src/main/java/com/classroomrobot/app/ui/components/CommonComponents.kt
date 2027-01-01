@@ -27,9 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -45,6 +48,46 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
+
+/**
+ * Cross-version layered soft drop shadow that renders rich, floating 3D popup depth
+ * reliably on every Android GPU/OEM (where Compose colored `spotColor` shadows look faint).
+ */
+fun Modifier.floatingShadow(
+    color: Color,
+    cornerRadius: Dp,
+    blurRadius: Dp = 18.dp,
+    offsetY: Dp = 8.dp,
+    spread: Dp = 0.dp,
+    layers: Int = 7
+): Modifier = this.drawBehind {
+    val maxExpand = blurRadius.toPx()
+    val baseOffsetY = offsetY.toPx()
+    val baseSpread = spread.toPx()
+    val baseCorner = cornerRadius.toPx()
+
+    for (i in layers downTo 1) {
+        val fraction = i.toFloat() / layers.toFloat()
+        val expand = baseSpread + maxExpand * fraction
+        val layerOffsetY = baseOffsetY * (0.45f + 0.55f * fraction)
+        // Smooth quadratic falloff so outer layers blend invisibly into the background
+        val layerAlpha = color.alpha * ((1f - fraction * 0.72f) / (layers * 0.52f))
+        if (layerAlpha > 0.002f) {
+            drawRoundRect(
+                color = color.copy(alpha = layerAlpha.coerceIn(0f, 1f)),
+                topLeft = Offset(-expand * 0.65f, -expand * 0.25f + layerOffsetY),
+                size = Size(
+                    width = size.width + expand * 1.3f,
+                    height = size.height + expand * 0.9f
+                ),
+                cornerRadius = CornerRadius(
+                    x = baseCorner + expand * 0.55f,
+                    y = baseCorner + expand * 0.55f
+                )
+            )
+        }
+    }
+}
 
 @Composable
 fun GlossyBackground(
@@ -134,11 +177,17 @@ fun GlossyCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .floatingShadow(
+                color = if (p.isDark) Color(0x99000000) else tint.copy(alpha = 0.24f),
+                cornerRadius = cornerRadius,
+                blurRadius = if (p.isDark) 14.dp else 16.dp,
+                offsetY = if (p.isDark) 6.dp else 7.dp
+            )
             .shadow(
-                elevation = if (p.isDark) elevation * 0.85f else elevation,
+                elevation = if (p.isDark) elevation * 0.7f else elevation * 0.6f,
                 shape = shape,
-                ambientColor = if (p.isDark) p.shadowAmbient else tint.copy(alpha = 0.18f),
-                spotColor = if (p.isDark) tint.copy(alpha = 0.28f) else tint.copy(alpha = 0.26f)
+                ambientColor = if (p.isDark) p.shadowAmbient else tint.copy(alpha = 0.22f),
+                spotColor = if (p.isDark) tint.copy(alpha = 0.30f) else tint.copy(alpha = 0.28f)
             )
             .clip(shape)
             .background(baseFill)
@@ -596,8 +645,15 @@ fun FloatingBottomNavBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(68.dp)
+                .floatingShadow(
+                    color = if (p.isDark) Color(0xB3000000) else Color(0x3D8A3810),
+                    cornerRadius = 28.dp,
+                    blurRadius = 22.dp,
+                    offsetY = 10.dp,
+                    layers = 8
+                )
                 .shadow(
-                    elevation = if (p.isDark) 18.dp else 16.dp,
+                    elevation = if (p.isDark) 12.dp else 10.dp,
                     shape = outerShape,
                     ambientColor = p.shadowAmbient,
                     spotColor = p.shadowSpot
@@ -738,11 +794,18 @@ fun ElevatedPopupDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
+                .floatingShadow(
+                    color = if (p.isDark) Color(0xB8000000) else Color(0x454A2008),
+                    cornerRadius = 28.dp,
+                    blurRadius = 26.dp,
+                    offsetY = 14.dp,
+                    layers = 8
+                )
                 .shadow(
-                    elevation = 24.dp,
+                    elevation = 20.dp,
                     shape = shape,
                     ambientColor = p.shadowAmbient,
-                    spotColor = accentColor.copy(alpha = 0.35f)
+                    spotColor = accentColor.copy(alpha = 0.40f)
                 )
                 .clip(shape)
                 .background(

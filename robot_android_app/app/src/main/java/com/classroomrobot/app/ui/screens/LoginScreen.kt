@@ -48,6 +48,7 @@ import com.classroomrobot.app.R
 import com.classroomrobot.app.data.ConnectionConfig
 import com.classroomrobot.app.model.ThemeMode
 import com.classroomrobot.app.model.UserRole
+import com.classroomrobot.app.ui.components.floatingShadow
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
 import kotlin.math.PI
 import kotlin.math.cos
@@ -118,14 +119,25 @@ fun LoginScreen(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(width = 56.dp, height = 44.dp)
+                        .floatingShadow(
+                            color = if (isDark) Color(0x99000000) else Color(0x48C25A28),
+                            cornerRadius = 22.dp,
+                            blurRadius = 14.dp,
+                            offsetY = 7.dp
+                        )
                         .shadow(
-                            elevation = 10.dp,
+                            elevation = 6.dp,
                             shape = RoundedCornerShape(22.dp),
-                            ambientColor = Color(0x28EA580C),
-                            spotColor = Color(0x38EA580C)
+                            ambientColor = Color(0x38EA580C),
+                            spotColor = Color(0x48EA580C)
                         )
                         .clip(RoundedCornerShape(22.dp))
-                        .background(themeBtnBg)
+                        .background(
+                            Brush.verticalGradient(
+                                if (isDark) listOf(Color(0xFF362A24), themeBtnBg)
+                                else listOf(Color(0xFFFFFFFF), themeBtnBg)
+                            )
+                        )
                         .border(1.5.dp, themeBtnBorder, RoundedCornerShape(22.dp))
                         .clickable(onClick = onCycleTheme)
                         .testTag("login_theme_btn")
@@ -144,13 +156,25 @@ fun LoginScreen(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(112.dp)
+                    .floatingShadow(
+                        color = if (isDark) Color(0x88000000) else Color(0x55E06838),
+                        cornerRadius = 28.dp,
+                        blurRadius = 22.dp,
+                        offsetY = 12.dp,
+                        layers = 8
+                    )
                     .shadow(
-                        elevation = 16.dp,
+                        elevation = 12.dp,
                         shape = RoundedCornerShape(28.dp),
-                        ambientColor = Color(0x40EF7953),
-                        spotColor = Color(0x48EF7953)
+                        ambientColor = Color(0x48EF7953),
+                        spotColor = Color(0x55EF7953)
                     )
                     .clip(RoundedCornerShape(28.dp))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = if (isDark) 0.25f else 0.70f),
+                        shape = RoundedCornerShape(28.dp)
+                    )
                     .testTag("app_logo_hero")
             ) {
                 Image(
@@ -181,18 +205,31 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // Main Crisp White Card with Warm Peach Border & Soft Shadow
+            // Main Crisp White Card with Warm Peach Border & Rich Floating 3D Popup Shadow
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .floatingShadow(
+                        color = if (isDark) Color(0xAA000000) else Color(0x44B55828),
+                        cornerRadius = 28.dp,
+                        blurRadius = 26.dp,
+                        offsetY = 14.dp,
+                        spread = 1.dp,
+                        layers = 8
+                    )
                     .shadow(
-                        elevation = if (isDark) 14.dp else 18.dp,
+                        elevation = if (isDark) 12.dp else 10.dp,
                         shape = RoundedCornerShape(28.dp),
-                        ambientColor = if (isDark) Color(0x66000000) else Color(0x26C25A28),
-                        spotColor = if (isDark) Color(0x40EA7B2D) else Color(0x30EF7953)
+                        ambientColor = if (isDark) Color(0x88000000) else Color(0x38C25A28),
+                        spotColor = if (isDark) Color(0x55EA7B2D) else Color(0x44EF7953)
                     )
                     .clip(RoundedCornerShape(28.dp))
-                    .background(cardBg)
+                    .background(
+                        Brush.verticalGradient(
+                            if (isDark) listOf(Color(0xFF282420), cardBg)
+                            else listOf(Color(0xFFFFFFFF), Color(0xFFFFFCFA))
+                        )
+                    )
                     .border(2.dp, cardBorder, RoundedCornerShape(28.dp))
                     .padding(horizontal = 20.dp, vertical = 22.dp)
             ) {
@@ -410,14 +447,31 @@ private fun RoleTogglePill(
             .then(
                 if (selected) {
                     Modifier
-                        .shadow(8.dp, shape, spotColor = Color(0x55F87851))
+                        .floatingShadow(
+                            color = Color(0x5AE8683A),
+                            cornerRadius = 12.dp,
+                            blurRadius = 12.dp,
+                            offsetY = 6.dp
+                        )
+                        .shadow(6.dp, shape, spotColor = Color(0x66F87851))
                         .background(
                             Brush.horizontalGradient(listOf(Color(0xFFF87851), Color(0xFFFB9C62))),
                             shape
                         )
-                        .border(1.dp, Color.White.copy(alpha = 0.55f), shape)
+                        .background(
+                            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent)),
+                            shape
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.62f), shape)
                 } else {
                     Modifier
+                        .floatingShadow(
+                            color = if (isDark) Color(0x44000000) else Color(0x1E4A5568),
+                            cornerRadius = 12.dp,
+                            blurRadius = 6.dp,
+                            offsetY = 3.dp,
+                            layers = 4
+                        )
                         .background(if (isDark) Color(0xFF2B2724) else Color(0xFFEFF2F7), shape)
                         .border(1.dp, if (isDark) Color(0xFF4A433D) else Color(0xFFCDD4DD), shape)
                 }
@@ -481,14 +535,31 @@ private fun PocketSignInButton(
         modifier = modifier
             .scale(scale)
             .height(54.dp)
+            .then(
+                if (active) {
+                    Modifier.floatingShadow(
+                        color = Color(0x5CE06838),
+                        cornerRadius = 16.dp,
+                        blurRadius = 16.dp,
+                        offsetY = if (isPressed) 3.dp else 9.dp
+                    )
+                } else {
+                    Modifier.floatingShadow(
+                        color = Color(0x38E06838),
+                        cornerRadius = 16.dp,
+                        blurRadius = 12.dp,
+                        offsetY = 6.dp
+                    )
+                }
+            )
             .shadow(
-                elevation = if (active) (if (isPressed) 3.dp else 10.dp) else 0.dp,
+                elevation = if (active) (if (isPressed) 2.dp else 8.dp) else 4.dp,
                 shape = shape,
-                ambientColor = Color(0x40EF7953),
-                spotColor = Color(0x55F87851)
+                ambientColor = Color(0x48EF7953),
+                spotColor = Color(0x66F87851)
             )
             .clip(shape)
-            .alpha(if (active) 1f else 0.85f)
+            .alpha(if (active) 1f else 0.90f)
             .background(
                 Brush.horizontalGradient(
                     colors = listOf(Color(0xFFFF966B), Color(0xFFFEAE81), Color(0xFFFF9A6E))
