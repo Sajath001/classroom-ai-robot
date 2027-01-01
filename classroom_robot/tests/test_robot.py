@@ -736,6 +736,54 @@ class TestRealtimeControlsStatusInFirebase(unittest.TestCase):
             self.assertEqual(uploaded[-1]["controls"]["left_motor_pwm"], 0.0)
         finally:
             robot.shutdown()
+            # Idempotent second shutdown must not raise
+            robot.shutdown()
+
+    def test_cloud_sync_401_auto_refresh_and_stale_enroll_guard(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from core.cloud_sync import CloudSyncManager
+
+        cloud = CloudSyncManager()
+        cloud.enabled = True
+        cloud.firebase_url = "https://example.firebaseio.com"
+        fake_auth = MagicMock()
+        fake_auth.get_token.side_effect = ["EXPIRED_TOK", "FRESH_TOK"]
+        cloud._auth = fake_auth
+
+        r401 = MagicMock(status_code=401)
+        r200 = MagicMock(status_code=200)
+        r200.json.return_value = {"state": "IDLE"}
+        with patch("core.cloud_sync.requests.get", side_effect=[r401, r200]):
+            res = cloud.get_node("robot/status")
+        self.assertEqual(res, {"state": "IDLE"})
+        fake_auth.invalidate.assert_called_once()
+
+        # Stale enroll_request left in Firebase must NOT fire on robot boot
+        fired: list[dict] = []
+        cloud.on_enroll_request = fired.append
+        old_ts = int((time.time() - 600) * 1000)
+        cloud.get_node = lambda p: {"name": "Owshik", "timestamp": old_ts} if p == "robot/enroll_request" else None  # type: ignore[method-assign]
+        cloud._check_remote_nodes()
+        self.assertEqual(fired, [])
+
+    def test_camera_manager_lifecycle_sharpness_and_thumbnail(self) -> None:
+        from core.camera import CameraManager
+
+        cam = CameraManager(simulation_mode=True)
+        self.assertFalse(cam.is_running)
+        self.assertEqual(cam.backend_name, "closed")
+        cam.start()
+        try:
+            self.assertTrue(cam.is_running)
+            self.assertIn(cam.backend_name, ("opencv-webcam", "synthetic"))
+            frame = cam.capture_sharpest_frame(samples=2, delay_sec=0.01)
+            self.assertEqual(len(frame.shape), 3)
+            self.assertGreaterEqual(cam.sharpness_score(frame), 0.0)
+            b64 = cam.encode_base64_thumbnail(frame, max_width=240, quality=60)
+            self.assertTrue(len(b64) > 100)
+        finally:
+            cam.close()
+        self.assertFalse(cam.is_running)
 
 
 if __name__ == "__main__":

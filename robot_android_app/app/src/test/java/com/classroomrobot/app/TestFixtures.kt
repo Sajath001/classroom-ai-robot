@@ -159,6 +159,7 @@ object TestFixtures {
             LoggedInUser("staff_uid_1", "staff01@classroom-robot.app", "Staff 01", "ECE", UserRole.STAFF)
         }
         return RobotUiState(
+            isSplashVisible = false,
             isLoggedIn = true,
             currentUser = user,
             userRole = role,

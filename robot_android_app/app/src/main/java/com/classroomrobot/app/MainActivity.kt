@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,6 +39,7 @@ import com.classroomrobot.app.viewmodel.RobotViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
@@ -88,6 +90,13 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
         }
     }
 
+    if (uiState.isSplashVisible) {
+        GlossyBackground {
+            AppSplashScreen(statusText = uiState.splashStatus)
+        }
+        return
+    }
+
     if (!uiState.isLoggedIn) {
         GlossyBackground {
             LoginScreen(
@@ -95,8 +104,10 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                 themeMode = uiState.themeMode,
                 isSigningIn = uiState.isSigningIn,
                 loginError = uiState.loginError,
+                loginInfo = uiState.loginInfo,
                 onCycleTheme = vm::cycleThemeMode,
                 onClearError = vm::clearLoginError,
+                onForgotPassword = vm::sendPasswordReset,
                 onSignIn = { role, email, password, url ->
                     selectedTab = AppTab.HOME
                     vm.signIn(role, email, password, url)

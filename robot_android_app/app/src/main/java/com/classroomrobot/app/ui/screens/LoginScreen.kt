@@ -39,8 +39,10 @@ fun LoginScreen(
     themeMode: ThemeMode,
     isSigningIn: Boolean,
     loginError: String?,
+    loginInfo: String? = null,
     onCycleTheme: () -> Unit,
     onClearError: () -> Unit,
+    onForgotPassword: (String) -> Unit = {},
     onSignIn: (
         role: UserRole,
         email: String,
@@ -54,6 +56,7 @@ fun LoginScreen(
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var firebaseUrl by remember { mutableStateOf(initialConnection.firebaseUrl) }
+    var showServerUrl by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -193,6 +196,42 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth().testTag("login_password_field")
             )
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Connected: classroom-ai-robot-saj01",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = p.success,
+                    fontWeight = FontWeight.SemiBold
+                )
+                TextButton(
+                    onClick = { onForgotPassword(email) },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("forgot_password_btn")
+                ) {
+                    Text("Forgot Password?", style = MaterialTheme.typography.labelMedium, color = p.accent)
+                }
+            }
+
+            if (!loginInfo.isNullOrBlank()) {
+                Surface(
+                    color = p.success.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("login_info_box")
+                ) {
+                    Text(
+                        text = loginInfo,
+                        color = p.success,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
             if (!loginError.isNullOrBlank()) {
                 Surface(
                     color = p.error.copy(alpha = 0.12f),
@@ -209,19 +248,8 @@ fun LoginScreen(
                 }
             }
 
-            HorizontalDivider(color = p.divider)
-
-            OutlinedTextField(
-                value = firebaseUrl,
-                onValueChange = { firebaseUrl = it },
-                label = { Text("Firebase RTDB HTTPS URL") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().testTag("firebase_url_field")
-            )
-
             GlossyButton(
-                text = if (isSigningIn) "Authenticating..." else "Sign In as ${selectedRole.label}",
+                text = if (isSigningIn) "Authenticating..." else "Sign In",
                 onClick = { onSignIn(selectedRole, email, password, firebaseUrl) },
                 enabled = email.isNotBlank() && password.isNotBlank() && firebaseUrl.isNotBlank(),
                 loading = isSigningIn,
@@ -229,11 +257,38 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth().testTag("sign_in_btn")
             )
 
-            Text(
-                text = "Live Firebase Auth + Server RBAC Rules. Students cannot access.",
-                style = MaterialTheme.typography.labelSmall,
-                color = p.textMuted
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Live Firebase Auth + RBAC (No Student Access)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = p.textMuted
+                )
+                TextButton(
+                    onClick = { showServerUrl = !showServerUrl },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        if (showServerUrl) "Hide Server" else "Server URL",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = p.accent
+                    )
+                }
+            }
+
+            if (showServerUrl) {
+                OutlinedTextField(
+                    value = firebaseUrl,
+                    onValueChange = { firebaseUrl = it },
+                    label = { Text("Firebase RTDB HTTPS URL") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("firebase_url_field")
+                )
+            }
         }
     }
 }

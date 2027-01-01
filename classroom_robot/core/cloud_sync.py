@@ -132,6 +132,9 @@ class CloudSyncManager:
             if self._admin_db is not None:
                 return self._admin_db.reference(path).get()
             resp = requests.get(self._rest_url(path), timeout=5.0)
+            if resp.status_code in (401, 403) and self._auth is not None:
+                self._auth.invalidate()
+                resp = requests.get(self._rest_url(path), timeout=5.0)
             resp.raise_for_status()
             return resp.json()
         except Exception as exc:
@@ -147,6 +150,9 @@ class CloudSyncManager:
                 self._admin_db.reference(path).delete()
                 return True
             resp = requests.delete(self._rest_url(path), timeout=5.0)
+            if resp.status_code in (401, 403) and self._auth is not None:
+                self._auth.invalidate()
+                resp = requests.delete(self._rest_url(path), timeout=5.0)
             resp.raise_for_status()
             return True
         except Exception as exc:
@@ -165,10 +171,11 @@ class CloudSyncManager:
                 else:
                     ref.push(payload)
                 return True
-            if op == "SET":
-                resp = requests.put(self._rest_url(path), json=payload, timeout=5.0)
-            else:
-                resp = requests.post(self._rest_url(path), json=payload, timeout=5.0)
+            req_fn = requests.put if op == "SET" else requests.post
+            resp = req_fn(self._rest_url(path), json=payload, timeout=5.0)
+            if resp.status_code in (401, 403) and self._auth is not None:
+                self._auth.invalidate()
+                resp = req_fn(self._rest_url(path), json=payload, timeout=5.0)
             resp.raise_for_status()
             return True
         except Exception as exc:
@@ -628,7 +635,12 @@ class CloudSyncManager:
             ts = enroll_req.get("timestamp") or json.dumps(enroll_req, sort_keys=True)
             if ts != self._last_enroll_ts:
                 self._last_enroll_ts = ts
-                if self.on_enroll_request:
+                if self.is_stale_command(enroll_req, max_age_sec=120.0):
+                    logger.warning(
+                        "Ignored stale/old enroll_request on boot (replay protection): %s",
+                        enroll_req.get("name"),
+                    )
+                elif self.on_enroll_request:
                     self.on_enroll_request(enroll_req)
 
     @staticmethod

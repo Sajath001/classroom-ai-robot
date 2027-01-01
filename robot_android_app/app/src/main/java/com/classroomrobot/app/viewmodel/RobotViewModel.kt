@@ -21,11 +21,14 @@ import java.time.Instant
 import java.time.LocalDate
 
 data class RobotUiState(
+    val isSplashVisible: Boolean = true,
+    val splashStatus: String = "Connecting to Firebase Realtime Database...",
     val isLoggedIn: Boolean = false,
     val isSigningIn: Boolean = false,
     val currentUser: LoggedInUser? = null,
     val userRole: UserRole = UserRole.STAFF,
     val loginError: String? = null,
+    val loginInfo: String? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val connection: ConnectionConfig = ConnectionConfig(),
     val snapshot: RobotSnapshot = RobotSnapshot(),
@@ -61,6 +64,55 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     private var isDraggingChin: Boolean = false
     private var hasLoadedRemoteConfig: Boolean = false
 
+    init {
+        initializeSessionWithSplash()
+    }
+
+    private fun initializeSessionWithSplash() {
+        viewModelScope.launch {
+            val startMs = System.currentTimeMillis()
+            val savedRefresh = store.getString(SecureSessionStore.KEY_REFRESH_TOKEN, "")
+            val savedEmail = store.getString(SecureSessionStore.KEY_EMAIL, "")
+            val url = _uiState.value.connection.firebaseUrl.ifBlank { DEFAULT_FIREBASE_URL }
+
+            if (savedRefresh.isNotBlank()) {
+                _uiState.update { it.copy(splashStatus = "Restoring encrypted Firebase session...") }
+                repository.authClient.restoreSession(savedRefresh, savedEmail, url)
+                    .onSuccess { session ->
+                        refreshToken = session.refreshToken
+                        tokenExpiryMs = session.expiresAtMs
+                        store.putString(SecureSessionStore.KEY_ID_TOKEN, session.idToken)
+                        store.putString(SecureSessionStore.KEY_REFRESH_TOKEN, session.refreshToken)
+                        store.putString(SecureSessionStore.KEY_UID, session.user.userId)
+                        store.putString(SecureSessionStore.KEY_EMAIL, session.user.email)
+
+                        val elapsed = System.currentTimeMillis() - startMs
+                        if (elapsed < 750L) delay(750L - elapsed)
+
+                        _uiState.update {
+                            it.copy(
+                                isSplashVisible = false,
+                                isLoggedIn = true,
+                                currentUser = session.user,
+                                userRole = session.user.role,
+                                connection = ConnectionConfig(firebaseUrl = url, authToken = session.idToken),
+                                errorMessage = null
+                            )
+                        }
+                        startPolling()
+                        return@launch
+                    }
+                    .onFailure {
+                        store.clearSession()
+                    }
+            }
+
+            val elapsed = System.currentTimeMillis() - startMs
+            if (elapsed < 900L) delay(900L - elapsed)
+            _uiState.update { it.copy(isSplashVisible = false) }
+        }
+    }
+
     private fun loadInitialState(): RobotUiState {
         val savedUrl = store.getString(SecureSessionStore.KEY_FIREBASE_URL, "")
         val url = savedUrl.ifBlank { DEFAULT_FIREBASE_URL }
@@ -92,12 +144,13 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         firebaseUrl: String
     ) {
         val cleanUrl = firebaseUrl.trim().trimEnd('/').ifBlank { DEFAULT_FIREBASE_URL }
-        _uiState.update { it.copy(isSigningIn = true, loginError = null) }
+        _uiState.update { it.copy(isSigningIn = true, loginError = null, loginInfo = null) }
         viewModelScope.launch {
             repository.authClient.signInWithEmail(email, password, role, cleanUrl)
                 .onSuccess { session ->
                     refreshToken = session.refreshToken
                     tokenExpiryMs = session.expiresAtMs
+                    hasLoadedRemoteConfig = false
                     store.putString(SecureSessionStore.KEY_FIREBASE_URL, cleanUrl)
                     store.putString(SecureSessionStore.KEY_ID_TOKEN, session.idToken)
                     store.putString(SecureSessionStore.KEY_REFRESH_TOKEN, session.refreshToken)
@@ -106,11 +159,13 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
 
                     _uiState.update {
                         it.copy(
+                            isSplashVisible = false,
                             isLoggedIn = true,
                             isSigningIn = false,
                             currentUser = session.user,
                             userRole = session.user.role,
                             loginError = null,
+                            loginInfo = null,
                             connection = ConnectionConfig(firebaseUrl = cleanUrl, authToken = session.idToken),
                             errorMessage = null
                         )
@@ -128,8 +183,25 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun sendPasswordReset(email: String) {
+        _uiState.update { it.copy(loginError = null, loginInfo = null) }
+        viewModelScope.launch {
+            repository.authClient.sendPasswordResetEmail(email)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(loginInfo = "Password reset link sent to ${email.trim()}. Check your inbox.")
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(loginError = err.message ?: "Could not send reset email.")
+                    }
+                }
+        }
+    }
+
     fun clearLoginError() {
-        _uiState.update { it.copy(loginError = null) }
+        _uiState.update { it.copy(loginError = null, loginInfo = null) }
     }
 
     fun signOut() {
@@ -325,7 +397,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            repository.updateBookingStatus(_uiState.value.connection, booking.id, "IN_PROGRESS")
+            repository.updateBookingStatus(_uiState.value.connection, booking, "IN_PROGRESS")
             val targetMode = RobotMode.entries.firstOrNull { it.wireValue == booking.mode } ?: RobotMode.TUTOR
             repository.sendModeCommand(_uiState.value.connection, targetMode, booking.className)
             _uiState.update { it.copy(toastMessage = "Started ${booking.className} (${targetMode.title})") }
@@ -340,7 +412,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            repository.updateBookingStatus(_uiState.value.connection, booking.id, "COMPLETED")
+            repository.updateBookingStatus(_uiState.value.connection, booking, "COMPLETED")
             if (booking.status == "IN_PROGRESS") {
                 repository.sendModeCommand(_uiState.value.connection, RobotMode.IDLE)
             }
@@ -356,7 +428,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            repository.updateBookingStatus(_uiState.value.connection, booking.id, "CANCELLED")
+            repository.updateBookingStatus(_uiState.value.connection, booking, "CANCELLED")
             if (booking.status == "IN_PROGRESS") {
                 repository.sendModeCommand(_uiState.value.connection, RobotMode.IDLE)
             }
@@ -566,7 +638,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startAssignedWork(assignment: WorkAssignment) {
         viewModelScope.launch {
-            repository.updateWorkAssignmentStatus(_uiState.value.connection, assignment.id, "IN_PROGRESS")
+            repository.updateWorkAssignmentStatus(_uiState.value.connection, assignment, "IN_PROGRESS")
             val targetMode = RobotMode.entries.firstOrNull { it.wireValue == assignment.mode } ?: RobotMode.TUTOR
             repository.sendModeCommand(_uiState.value.connection, targetMode, assignment.className)
             _uiState.update { it.copy(toastMessage = "Started assigned task: ${assignment.title}") }
@@ -576,7 +648,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
 
     fun completeAssignedWork(assignment: WorkAssignment) {
         viewModelScope.launch {
-            repository.updateWorkAssignmentStatus(_uiState.value.connection, assignment.id, "COMPLETED")
+            repository.updateWorkAssignmentStatus(_uiState.value.connection, assignment, "COMPLETED")
             if (assignment.status == "IN_PROGRESS") {
                 repository.sendModeCommand(_uiState.value.connection, RobotMode.IDLE)
             }
@@ -591,7 +663,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            repository.updateWorkAssignmentStatus(_uiState.value.connection, assignment.id, "CANCELLED")
+            repository.updateWorkAssignmentStatus(_uiState.value.connection, assignment, "CANCELLED")
             if (assignment.status == "IN_PROGRESS") {
                 repository.sendModeCommand(_uiState.value.connection, RobotMode.IDLE)
             }

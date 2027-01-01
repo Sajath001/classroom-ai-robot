@@ -32,6 +32,18 @@ class AllPagesUiTest {
         TestFixtures.sampleUiState(role, themeMode)
 
     @Test
+    fun page0_splashScreen_rendersBrandedLogoAndStatus() {
+        composeRule.setContent {
+            ClassroomRobotTheme(themeMode = ThemeMode.DARK) {
+                AppSplashScreen(statusText = "Restoring encrypted Firebase session...")
+            }
+        }
+        composeRule.onNodeWithTag("splash_screen").assertIsDisplayed()
+        composeRule.onNodeWithText("Classroom AI Robot").assertIsDisplayed()
+        composeRule.onNodeWithText("Restoring encrypted Firebase session...").assertIsDisplayed()
+    }
+
+    @Test
     fun page1_loginScreen_rendersLogoLiveFirebaseOnlyAndTogglesRoleAndTheme() {
         var signedInRole: UserRole? = null
         var signedInEmail = ""

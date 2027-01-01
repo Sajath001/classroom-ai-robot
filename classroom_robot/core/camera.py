@@ -43,8 +43,23 @@ class CameraManager:
 
         # Background grabber state
         self._latest_frame: Optional[np.ndarray] = None
+        self._consecutive_failures: int = 0
         self._grab_stop = threading.Event()
         self._grab_thread: Optional[threading.Thread] = None
+
+    @property
+    def is_running(self) -> bool:
+        return self._is_open
+
+    @property
+    def backend_name(self) -> str:
+        if not self._is_open:
+            return "closed"
+        if not self.simulation_mode and self._picam is not None:
+            return "picamera2"
+        if self._cap is not None and not self._using_synthetic:
+            return "opencv-webcam"
+        return "synthetic"
 
     def start(self) -> None:
         with self._lock:
@@ -133,6 +148,24 @@ class CameraManager:
             if frame is not None:
                 with self._lock:
                     self._latest_frame = frame
+                    self._consecutive_failures = 0
+            else:
+                with self._lock:
+                    self._consecutive_failures += 1
+                    if self._consecutive_failures >= 25:
+                        logger.warning(
+                            "Camera grabber lost stream (%d failed reads); switching to synthetic fallback.",
+                            self._consecutive_failures,
+                        )
+                        self._latest_frame = None
+                        self._using_synthetic = True
+                        if self._cap is not None:
+                            try:
+                                self._cap.release()
+                            except Exception:
+                                pass
+                            self._cap = None
+                        return
             self._grab_stop.wait(interval)
 
     def _read_raw_frame(self) -> Optional[np.ndarray]:

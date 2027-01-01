@@ -19,8 +19,8 @@ data class AuthSession(
 
 /**
  * Firebase Authentication REST client (zero Play Services bloat).
- * Authenticates via Identity Toolkit, enforces active Admin/Staff profile in `/users/<uid>`,
- * refreshes 1-hour ID tokens automatically, and lets Admin provision new Staff accounts.
+ * Authenticates via Identity Toolkit, resolves the user's verified Admin/Staff role from `/users/<uid>`,
+ * restores encrypted sessions via refresh token, supports password reset emails, and lets Admin provision Staff.
  */
 class FirebaseAuthClient(
     private val apiKey: String = DEFAULT_FIREBASE_API_KEY
@@ -28,11 +28,11 @@ class FirebaseAuthClient(
     suspend fun signInWithEmail(
         email: String,
         password: String,
-        expectedRole: UserRole,
+        expectedRole: UserRole? = null,
         firebaseUrl: String
     ): Result<AuthSession> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanEmail = email.trim()
+            val cleanEmail = email.trim().lowercase()
             if (!InputValidator.isValidEmail(cleanEmail)) {
                 throw IllegalArgumentException("Enter a valid Staff or Admin email address.")
             }
@@ -42,48 +42,155 @@ class FirebaseAuthClient(
             if (!InputValidator.isValidFirebaseHttpsUrl(firebaseUrl)) {
                 throw IllegalArgumentException("Firebase URL must be a valid HTTPS Firebase RTDB URL.")
             }
-
-            val payload = JSONObject().apply {
-                put("email", cleanEmail)
-                put("password", password)
-                put("returnSecureToken", true)
+            if (password.isBlank()) {
+                throw IllegalArgumentException("Enter your password.")
             }
-            val authResp = postJson("$SIGN_IN_URL?key=$apiKey", payload)
+
+            // Try exact password first; if pasted with accidental leading/trailing space, retry trimmed once
+            val authResp = try {
+                postJson(
+                    "$SIGN_IN_URL?key=$apiKey",
+                    JSONObject().apply {
+                        put("email", cleanEmail)
+                        put("password", password)
+                        put("returnSecureToken", true)
+                    }
+                )
+            } catch (firstErr: Exception) {
+                val trimmed = password.trim()
+                if (trimmed != password && trimmed.isNotEmpty()) {
+                    postJson(
+                        "$SIGN_IN_URL?key=$apiKey",
+                        JSONObject().apply {
+                            put("email", cleanEmail)
+                            put("password", trimmed)
+                            put("returnSecureToken", true)
+                        }
+                    )
+                } else {
+                    throw firstErr
+                }
+            }
+
             val uid = authResp.getString("localId")
             val idToken = authResp.getString("idToken")
             val refreshToken = authResp.getString("refreshToken")
             val expiresInSec = authResp.optString("expiresIn", "3600").toLongOrNull() ?: 3600L
 
-            // Verify role & active status from Firebase RTDB `/users/<uid>`
-            val profile = fetchUserProfile(firebaseUrl, uid, idToken)
-                ?: throw SecurityException("Account is not authorized in /users. Contact Admin.")
-            if (!profile.optBoolean("active", false)) {
-                throw SecurityException("Account is disabled. Contact Admin.")
-            }
-            val roleWire = profile.optString("role", "").lowercase()
-            val actualRole = when (roleWire) {
-                "admin" -> UserRole.ADMIN
-                "staff" -> UserRole.STAFF
-                else -> throw SecurityException("Role '$roleWire' is not permitted in the controller app.")
-            }
-            if (actualRole != expectedRole) {
-                throw SecurityException("This account is registered as ${actualRole.label}, not ${expectedRole.label}.")
-            }
-
-            val user = LoggedInUser(
-                userId = uid,
-                email = cleanEmail,
-                name = profile.optString("name", cleanEmail.substringBefore("@")),
-                department = profile.optString("department", "Engineering"),
-                role = actualRole
-            )
-            AuthSession(
-                user = user,
+            buildVerifiedSession(
+                firebaseUrl = firebaseUrl,
+                uid = uid,
+                fallbackEmail = cleanEmail,
                 idToken = idToken,
                 refreshToken = refreshToken,
-                expiresAtMs = System.currentTimeMillis() + expiresInSec * 1000L
+                expiresInSec = expiresInSec
             )
         }
+    }
+
+    /**
+     * Restore a previously authenticated session on app launch using the encrypted refresh token,
+     * re-verifying that the account is still active in `/users/<uid>`.
+     */
+    suspend fun restoreSession(
+        savedRefreshToken: String,
+        savedEmail: String,
+        firebaseUrl: String
+    ): Result<AuthSession> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(savedRefreshToken.isNotBlank()) { "No saved session." }
+            require(InputValidator.isValidFirebaseHttpsUrl(firebaseUrl)) { "Invalid Firebase URL." }
+
+            val url = URL("$REFRESH_URL?key=$apiKey")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            }
+            val json = try {
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use {
+                    it.write("grant_type=refresh_token&refresh_token=${savedRefreshToken.trim()}")
+                }
+                val code = conn.responseCode
+                val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    throw IllegalStateException("Session expired. Please sign in again.")
+                }
+                JSONObject(body)
+            } finally {
+                conn.disconnect()
+            }
+
+            val newIdToken = json.getString("id_token")
+            val newRefresh = json.optString("refresh_token", savedRefreshToken).ifBlank { savedRefreshToken }
+            val uid = json.getString("user_id")
+            val expSec = json.optString("expires_in", "3600").toLongOrNull() ?: 3600L
+
+            buildVerifiedSession(
+                firebaseUrl = firebaseUrl,
+                uid = uid,
+                fallbackEmail = savedEmail,
+                idToken = newIdToken,
+                refreshToken = newRefresh,
+                expiresInSec = expSec
+            )
+        }
+    }
+
+    suspend fun sendPasswordResetEmail(email: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanEmail = email.trim().lowercase()
+            if (!InputValidator.isValidEmail(cleanEmail)) {
+                throw IllegalArgumentException("Enter your Admin or Staff email address first.")
+            }
+            if (InputValidator.isStudentIdentifier(cleanEmail)) {
+                throw SecurityException("Students do not have login accounts.")
+            }
+            val payload = JSONObject().apply {
+                put("requestType", "PASSWORD_RESET")
+                put("email", cleanEmail)
+            }
+            postJson("$RESET_PASSWORD_URL?key=$apiKey", payload)
+            Unit
+        }
+    }
+
+    private fun buildVerifiedSession(
+        firebaseUrl: String,
+        uid: String,
+        fallbackEmail: String,
+        idToken: String,
+        refreshToken: String,
+        expiresInSec: Long
+    ): AuthSession {
+        val profile = fetchUserProfile(firebaseUrl, uid, idToken)
+            ?: throw SecurityException("Account is not authorized in /users. Contact Admin.")
+        if (!profile.optBoolean("active", false)) {
+            throw SecurityException("Account is disabled. Contact Admin.")
+        }
+        val roleWire = profile.optString("role", "").lowercase()
+        val actualRole = when (roleWire) {
+            "admin" -> UserRole.ADMIN
+            "staff" -> UserRole.STAFF
+            else -> throw SecurityException("Role '$roleWire' is not permitted in the mobile app.")
+        }
+        val resolvedEmail = profile.optString("email", fallbackEmail).ifBlank { fallbackEmail }
+        val user = LoggedInUser(
+            userId = uid,
+            email = resolvedEmail,
+            name = profile.optString("name", resolvedEmail.substringBefore("@").ifBlank { actualRole.label }),
+            department = profile.optString("department", "Engineering"),
+            role = actualRole
+        )
+        return AuthSession(
+            user = user,
+            idToken = idToken,
+            refreshToken = refreshToken,
+            expiresAtMs = System.currentTimeMillis() + expiresInSec * 1000L
+        )
     }
 
     suspend fun refreshIdToken(refreshToken: String): Result<Pair<String, Long>> =
@@ -130,7 +237,7 @@ class FirebaseAuthClient(
         department: String
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanEmail = email.trim()
+            val cleanEmail = email.trim().lowercase()
             if (!InputValidator.isValidEmail(cleanEmail)) {
                 throw IllegalArgumentException("Invalid staff email address.")
             }
@@ -226,10 +333,11 @@ class FirebaseAuthClient(
 
     private fun friendlyAuthError(raw: String): String = when {
         raw.contains("INVALID_LOGIN_CREDENTIALS") || raw.contains("INVALID_PASSWORD") || raw.contains("EMAIL_NOT_FOUND") ->
-            "Invalid email or password."
+            "Invalid email or password. Check spelling or tap 'Forgot Password?'."
         raw.contains("EMAIL_EXISTS") -> "A staff account with this email already exists."
-        raw.contains("TOO_MANY_ATTEMPTS") -> "Too many failed attempts. Try again later."
+        raw.contains("TOO_MANY_ATTEMPTS") -> "Too many failed attempts. Try again in a few minutes."
         raw.contains("USER_DISABLED") -> "This account has been disabled by Admin."
+        raw.contains("INVALID_EMAIL") -> "Invalid email format."
         else -> raw
     }
 
@@ -238,6 +346,7 @@ class FirebaseAuthClient(
         const val DEFAULT_FIREBASE_API_KEY = "AIzaSyA5HHMcbXe4_bi7sF6K8geY3SnQMo_sHqw"
         private const val SIGN_IN_URL = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword"
         private const val SIGN_UP_URL = "https://identitytoolkit.googleapis.com/v1/accounts:signUp"
+        private const val RESET_PASSWORD_URL = "https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode"
         private const val REFRESH_URL = "https://securetoken.googleapis.com/v1/token"
     }
 }

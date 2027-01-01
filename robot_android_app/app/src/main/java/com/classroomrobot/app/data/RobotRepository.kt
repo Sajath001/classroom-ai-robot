@@ -264,11 +264,22 @@ class RobotRepository(
 
     suspend fun updateWorkAssignmentStatus(
         conn: ConnectionConfig,
-        assignmentId: String,
+        assignment: WorkAssignment,
         newStatus: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val payload = JSONObject().apply { put("status", newStatus) }
-        runCatching { httpRequest(conn, "PATCH", "robot/assignments/$assignmentId", payload) }
+        // Use standard HTTP PUT with full validated object (100% reliable on Android HttpURLConnection)
+        val payload = JSONObject().apply {
+            put("title", assignment.title.trim().take(100))
+            put("class_name", InputValidator.sanitizeLocation(assignment.className.ifBlank { "1st Year" }))
+            put("mode", assignment.mode)
+            put("status", newStatus)
+            if (assignment.assignedStaff.isNotBlank()) put("assigned_staff", assignment.assignedStaff.trim().take(80))
+            if (assignment.timeSlot.isNotBlank()) put("time_slot", assignment.timeSlot.trim().take(30))
+            if (assignment.instructions.isNotBlank()) put("instructions", assignment.instructions.trim().take(300))
+            if (assignment.createdBy.isNotBlank()) put("created_by", assignment.createdBy.trim().take(80))
+            if (assignment.createdAt.isNotBlank()) put("created_at", assignment.createdAt.take(40))
+        }
+        runCatching { httpRequest(conn, "PUT", "robot/assignments/${assignment.id}", payload) }
     }
 
     suspend fun createBooking(conn: ConnectionConfig, booking: ClassBooking): Result<Unit> =
@@ -289,11 +300,21 @@ class RobotRepository(
 
     suspend fun updateBookingStatus(
         conn: ConnectionConfig,
-        bookingId: String,
+        booking: ClassBooking,
         newStatus: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val payload = JSONObject().apply { put("status", newStatus) }
-        runCatching { httpRequest(conn, "PATCH", "robot/bookings/$bookingId", payload) }
+        val payload = JSONObject().apply {
+            put("staff_id", booking.staffId)
+            put("staff_name", booking.staffName)
+            put("department", booking.department)
+            put("class_name", booking.className.take(60))
+            put("subject", booking.subject.take(80))
+            put("time_slot", booking.timeSlot.take(30))
+            put("mode", booking.mode.take(20))
+            put("status", newStatus)
+            put("created_at", booking.createdAt)
+        }
+        runCatching { httpRequest(conn, "PUT", "robot/bookings/${booking.id}", payload) }
     }
 
     suspend fun updateConfig(conn: ConnectionConfig, role: UserRole, cfg: RobotConfig): Result<Unit> =

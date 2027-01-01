@@ -9,6 +9,9 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 class RobotModelsTest {
 
@@ -127,5 +130,153 @@ class RobotModelsTest {
         assertEquals(2, snap.attendance.totalPresent)
         assertEquals(1, snap.logs.size)
         assertEquals(1, snap.managedUsers.size)
+    }
+
+    @Test
+    fun liveEndToEndFirebaseAuthAndAllAppPortionsSyncTest() = runBlocking {
+        // Locate gitignored .secrets/accounts.json (present on developer workstation)
+        val secretsFile = listOf(
+            File("../.secrets/accounts.json"),
+            File("../../.secrets/accounts.json"),
+            File("d:/Robot/.secrets/accounts.json")
+        ).firstOrNull { it.isFile } ?: return@runBlocking
+
+        val cfg = JSONObject(secretsFile.readText(Charsets.UTF_8))
+        val arr = cfg.getJSONArray("accounts")
+        var adminEmail = ""
+        var adminPass = ""
+        var staffEmail = ""
+        var staffPass = ""
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            when (o.getString("role")) {
+                "admin" -> {
+                    adminEmail = o.getString("email")
+                    adminPass = o.getString("password")
+                }
+                "staff" -> {
+                    staffEmail = o.getString("email")
+                    staffPass = o.getString("password")
+                }
+            }
+        }
+
+        val repo = RobotRepository()
+
+        // 1. Login Resilience: trailing whitespace + wrong role tab selected still authenticates verified role!
+        val adminSession = repo.authClient.signInWithEmail(
+            email = "  ${adminEmail.uppercase()}  ",
+            password = "$adminPass ",
+            expectedRole = UserRole.STAFF,
+            firebaseUrl = DEFAULT_FIREBASE_URL
+        ).getOrThrow()
+        assertEquals(UserRole.ADMIN, adminSession.user.role)
+
+        // 2. Session Restore from encrypted refresh token
+        val restoredAdmin = repo.authClient.restoreSession(
+            savedRefreshToken = adminSession.refreshToken,
+            savedEmail = adminEmail,
+            firebaseUrl = DEFAULT_FIREBASE_URL
+        ).getOrThrow()
+        assertEquals(UserRole.ADMIN, restoredAdmin.user.role)
+
+        // 3. Staff Login (even if Admin role chip was left selected)
+        val staffSession = repo.authClient.signInWithEmail(
+            email = staffEmail,
+            password = staffPass,
+            expectedRole = UserRole.ADMIN,
+            firebaseUrl = DEFAULT_FIREBASE_URL
+        ).getOrThrow()
+        assertEquals(UserRole.STAFF, staffSession.user.role)
+
+        val adminConn = ConnectionConfig(DEFAULT_FIREBASE_URL, restoredAdmin.idToken)
+        val staffConn = ConnectionConfig(DEFAULT_FIREBASE_URL, staffSession.idToken)
+
+        fun deleteRtdbNode(path: String) {
+            val u = URL("$DEFAULT_FIREBASE_URL/$path.json?auth=${restoredAdmin.idToken}")
+            val c = (u.openConnection() as HttpURLConnection).apply { requestMethod = "DELETE" }
+            try {
+                c.responseCode
+            } finally {
+                c.disconnect()
+            }
+        }
+
+        try {
+            // 4. Snapshot Fetch (Admin + Staff)
+            val snap0 = repo.fetchSnapshot(adminConn, "2027-01-01", UserRole.ADMIN).getOrThrow()
+            assertTrue(snap0.firebaseSynced)
+            assertTrue(snap0.managedUsers.size >= 2)
+
+            // 5. Mode Command & Classroom Location
+            assertTrue(repo.sendModeCommand(staffConn, RobotMode.IDLE, "1st Year").isSuccess)
+            assertTrue(repo.setClassroomLocation(staffConn, "1st Year").isSuccess)
+
+            // 6. Manual Controls (Stop, Pan, Chin, Obstacle Toggle)
+            assertTrue(repo.sendManualControl(staffConn, UserRole.STAFF, "pan", angle = 0f).isSuccess)
+            assertTrue(repo.sendManualControl(staffConn, UserRole.STAFF, "chin_center").isSuccess)
+            assertTrue(repo.sendManualControl(staffConn, UserRole.STAFF, "obstacle_toggle", enabled = true).isSuccess)
+            assertTrue(repo.sendManualControl(staffConn, UserRole.STAFF, "stop").isSuccess)
+
+            // 7. Admin Assign Robot Work + Staff Status Update (PUT validation)
+            val testAsgn = WorkAssignment(
+                id = "asgn_e2e_live",
+                title = "Live Sync Verification Task",
+                className = "1st Year",
+                mode = "ATTENDANCE",
+                assignedStaff = staffSession.user.name,
+                timeSlot = "10:00 - 10:30",
+                instructions = "Automated E2E verification",
+                status = "ASSIGNED",
+                createdBy = restoredAdmin.user.name,
+                createdAt = "2027-01-01T12:00:00Z"
+            )
+            assertTrue(repo.createWorkAssignment(adminConn, UserRole.ADMIN, testAsgn).isSuccess)
+            assertTrue(repo.updateWorkAssignmentStatus(staffConn, testAsgn, "IN_PROGRESS").isSuccess)
+
+            // 8. Staff Class Booking Create + Update
+            val testBk = ClassBooking(
+                id = "bk_e2e_live",
+                staffId = staffSession.user.userId,
+                staffName = staffSession.user.name,
+                department = staffSession.user.department,
+                className = "1st Year",
+                subject = "Robotics Lab Sync Check",
+                timeSlot = "11:00 - 11:50",
+                mode = "TUTOR",
+                status = "BOOKED",
+                createdAt = "2027-01-01T12:00:00Z"
+            )
+            assertTrue(repo.createBooking(staffConn, testBk).isSuccess)
+            assertTrue(repo.updateBookingStatus(staffConn, testBk, "COMPLETED").isSuccess)
+
+            // 9. Staff Student Details (No Login) + 3-Step Face ID Request & Decision
+            val testStu = StudentProfile(
+                id = "STU_E2E_LIVE",
+                name = "Live Test Student",
+                classYear = "1st Year",
+                rollNo = "27EC01",
+                department = "ECE",
+                createdBy = staffSession.user.name,
+                createdAt = "2027-01-01T12:00:00Z"
+            )
+            assertTrue(repo.saveStudentProfile(staffConn, testStu).isSuccess)
+            assertTrue(repo.requestFaceIdEnrollment(staffConn, "STU_E2E_LIVE", "Live Test Student", "1st Year").isSuccess)
+            assertTrue(repo.sendEnrollDecision(staffConn, "STU_E2E_LIVE", System.currentTimeMillis(), 1, "cancel").isSuccess)
+
+            // 10. Admin Config Calibration Save & Readback Sync Verification
+            assertTrue(repo.updateConfig(adminConn, UserRole.ADMIN, RobotConfig()).isSuccess)
+
+            val verifySnap = repo.fetchSnapshot(staffConn, "2027-01-01", UserRole.STAFF).getOrThrow()
+            assertTrue(verifySnap.assignments.any { it.id == "asgn_e2e_live" && it.status == "IN_PROGRESS" })
+            assertTrue(verifySnap.bookings.any { it.id == "bk_e2e_live" && it.status == "COMPLETED" })
+            assertTrue(verifySnap.studentRegistry.any { it.id == "STU_E2E_LIVE" })
+        } finally {
+            deleteRtdbNode("robot/assignments/asgn_e2e_live")
+            deleteRtdbNode("robot/bookings/bk_e2e_live")
+            deleteRtdbNode("robot/student_registry/STU_E2E_LIVE")
+            deleteRtdbNode("robot/enroll_request")
+            deleteRtdbNode("robot/enroll_decision")
+        }
     }
 }

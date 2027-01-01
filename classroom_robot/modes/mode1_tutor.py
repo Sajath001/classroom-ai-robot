@@ -82,6 +82,14 @@ class TutorMode(BaseMode):
                 self.logger.warning("Corrupt schedule JSON (%s); regenerating.", exc)
 
         raw_syllabus = self._load_raw_syllabus()
+        if not raw_syllabus and self.ctx.cloud.enabled:
+            remote_syl = self.ctx.cloud.get_node("robot/syllabus")
+            if isinstance(remote_syl, dict) and str(remote_syl.get("content", "")).strip():
+                self.save_cloud_syllabus(
+                    title=str(remote_syl.get("title", "cloud_syllabus")),
+                    content=str(remote_syl["content"]),
+                )
+                raw_syllabus = self._load_raw_syllabus()
         if not raw_syllabus:
             raise FileNotFoundError(
                 f"No syllabus .txt/.md/.pdf found in {config.SYLLABUS_DIR}."

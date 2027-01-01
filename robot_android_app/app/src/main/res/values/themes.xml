@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.ClassroomRobot" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <style name="Theme.ClassroomRobot.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FFF8F2</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.ClassroomRobot</item>
+    </style>
 </resources>

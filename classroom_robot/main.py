@@ -92,6 +92,7 @@ class ClassroomRobotController:
         self.logger = logging.getLogger("robot.main")
         self._state_lock = threading.RLock()
         self._shutdown_event = threading.Event()
+        self._shutdown_done = False
 
         self.state: RobotState = RobotState.IDLE
         self.current_location: str = config.ROBOT_DEFAULT_LOCATION
@@ -615,7 +616,8 @@ class ClassroomRobotController:
             "center_clearance": float(scan.get("center_clearance", 1.0)),
             "right_clearance": float(scan.get("right_clearance", 1.0)),
             "ultrasonic_cm": resolved_ultra,
-            "camera_active": bool(getattr(self.camera, "is_running", True)),
+            "camera_active": self.camera.is_running,
+            "camera_backend": self.camera.backend_name,
             "autofocus_enabled": config.CAMERA.enable_autofocus,
             "language_mode": config.AUDIO.language_mode,
             "tamil_voice": config.AUDIO.tamil_voice,
@@ -706,12 +708,19 @@ class ClassroomRobotController:
         self.logger.info("=== Self-Test Complete ===")
 
     def shutdown(self) -> None:
+        with self._state_lock:
+            if self._shutdown_done:
+                return
+            self._shutdown_done = True
         self.logger.info("Shutting down Classroom Robot Controller...")
         self._shutdown_event.set()
         self._stop_active_mode()
         self.motors.stop_drive()
         self.cloud.stop()
         self.enroller.close()
+        proctor = self.modes.get(RobotState.EXAM_PROCTOR)
+        if proctor is not None and hasattr(proctor, "analyzer"):
+            proctor.analyzer.close()  # type: ignore[attr-defined]
         self.battery.close()
         self.ultrasonic.close()
         self.camera.close()
