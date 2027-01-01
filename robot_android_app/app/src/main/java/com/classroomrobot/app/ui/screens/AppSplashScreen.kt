@@ -68,8 +68,8 @@ fun AppSplashScreen(
                     .border(2.5.dp, Color.White.copy(alpha = 0.80f), RoundedCornerShape(30.dp))
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.ic_app_logo),
-                    contentDescription = "Classroom AI Robot Logo",
+                    painter = painterResource(id = R.drawable.pocket_robot_logo),
+                    contentDescription = "Pocket Robot Logo",
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -78,7 +78,7 @@ fun AppSplashScreen(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "Classroom AI Robot",
+            text = "Pocket",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.ExtraBold,
             color = p.textPrimary,

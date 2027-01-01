@@ -158,8 +158,8 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Image(
-                                    painter = painterResource(id = R.drawable.ic_app_logo),
-                                    contentDescription = "Classroom AI Robot Logo",
+                                    painter = painterResource(id = R.drawable.pocket_robot_logo),
+                                    contentDescription = "Pocket Robot Logo",
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(RoundedCornerShape(9.dp))

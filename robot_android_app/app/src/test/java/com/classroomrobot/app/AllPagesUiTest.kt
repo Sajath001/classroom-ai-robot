@@ -39,7 +39,7 @@ class AllPagesUiTest {
             }
         }
         composeRule.onNodeWithTag("splash_screen").assertIsDisplayed()
-        composeRule.onNodeWithText("Classroom AI Robot").assertIsDisplayed()
+        composeRule.onNodeWithText("Pocket").assertIsDisplayed()
         composeRule.onNodeWithText("Restoring encrypted Firebase session...").assertIsDisplayed()
     }
 
@@ -67,7 +67,8 @@ class AllPagesUiTest {
         }
 
         composeRule.onNodeWithTag("app_logo_hero").assertIsDisplayed()
-        composeRule.onNodeWithText("Classroom AI Robot").assertIsDisplayed()
+        composeRule.onNodeWithText("Pocket").assertIsDisplayed()
+        composeRule.onNodeWithText("Admin & Staff Authorized Control Portal").assertIsDisplayed()
         // Demo login must be completely removed
         composeRule.onNodeWithTag("demo_mode_switch").assertDoesNotExist()
         composeRule.onNodeWithTag("login_theme_btn").performClick()
