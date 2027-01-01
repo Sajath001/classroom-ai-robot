@@ -106,7 +106,6 @@ class SecureSessionStore(context: Context) {
         const val KEY_TOKEN_EXPIRY_MS = "fb_token_expiry"
         const val KEY_UID = "fb_uid"
         const val KEY_EMAIL = "fb_email"
-        const val KEY_DEMO_MODE = "demo_mode"
         const val KEY_FIREBASE_URL = "firebase_url"
         const val KEY_THEME_MODE = "theme_mode"
     }

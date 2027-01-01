@@ -97,9 +97,9 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                 loginError = uiState.loginError,
                 onCycleTheme = vm::cycleThemeMode,
                 onClearError = vm::clearLoginError,
-                onSignIn = { role, email, password, demo, url ->
+                onSignIn = { role, email, password, url ->
                     selectedTab = AppTab.HOME
-                    vm.signIn(role, email, password, demo, url)
+                    vm.signIn(role, email, password, url)
                 }
             )
         }
@@ -156,11 +156,7 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    val syncTag = when {
-                                        uiState.connection.demoMode -> "DEMO"
-                                        uiState.firebaseConnected -> "DB SYNCED"
-                                        else -> "CONNECTING..."
-                                    }
+                                    val syncTag = if (uiState.firebaseConnected) "DB SYNCED" else "CONNECTING..."
                                     val userLine = uiState.currentUser?.let {
                                         "${it.role.label} • ${uiState.snapshot.status.currentLocation} • $syncTag"
                                     } ?: syncTag

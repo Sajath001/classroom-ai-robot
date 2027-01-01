@@ -115,11 +115,7 @@ fun ControlHomeScreen(
                     )
                     StatusPill(label = availabilityLabel, color = availabilityColor, showDot = true)
                     StatusPill(
-                        label = when {
-                            uiState.connection.demoMode -> "DEMO"
-                            status.simulationMode -> "PC SIM"
-                            else -> "PI 5"
-                        },
+                        label = if (status.simulationMode) "PC SIM" else "PI 5",
                         color = p.accent
                     )
                 }

@@ -10,14 +10,10 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 const val DEFAULT_FIREBASE_URL = "https://classroom-ai-robot-saj01-default-rtdb.firebaseio.com"
 
 data class ConnectionConfig(
-    val demoMode: Boolean = false,
     val firebaseUrl: String = DEFAULT_FIREBASE_URL,
     val authToken: String = ""
 )
@@ -45,71 +41,15 @@ data class RobotSnapshot(
     val logs: List<LogEntry> = emptyList()
 )
 
-private data class DemoCredential(
-    val email: String,
-    val password: String,
-    val uid: String,
-    val name: String,
-    val department: String,
-    val role: UserRole
-)
-
 class RobotRepository(
     val authClient: FirebaseAuthClient = FirebaseAuthClient()
 ) {
-
-    private var demoState = createInitialDemoSnapshot()
-    private var demoConfig = RobotConfig()
-    private val demoStartEpochSec = System.currentTimeMillis() / 1000.0
-
-    private val demoCredentials = listOf(
-        DemoCredential("admin@classroom-robot.app", "Admin@123", "demo_admin_1", "Sajath (Admin)", "Robotics", UserRole.ADMIN),
-        DemoCredential("staff01@classroom-robot.app", "Staff@123", "demo_staff_1", "Prof. Arun Kumar", "ECE", UserRole.STAFF),
-        DemoCredential("staff02@classroom-robot.app", "Staff@123", "demo_staff_2", "Prof. Meena Devi", "CSE", UserRole.STAFF)
-    )
-
-    fun authenticateDemoUser(role: UserRole, emailOrId: String, password: String): LoggedInUser? {
-        val clean = emailOrId.trim()
-        if (clean.isBlank() || password.length < 6) return null
-        if (InputValidator.isStudentIdentifier(clean)) return null
-
-        val match = demoCredentials.firstOrNull {
-            it.email.equals(clean, ignoreCase = true) ||
-                it.email.substringBefore("@").equals(clean, ignoreCase = true)
-        } ?: return null
-        if (match.password != password || match.role != role) return null
-        return LoggedInUser(
-            userId = match.uid,
-            email = match.email,
-            name = match.name,
-            department = match.department,
-            role = match.role
-        )
-    }
 
     suspend fun fetchSnapshot(
         conn: ConnectionConfig,
         attendanceDate: String,
         role: UserRole
     ): Result<RobotSnapshot> = withContext(Dispatchers.IO) {
-        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-            val uptime = (System.currentTimeMillis() / 1000.0) - demoStartEpochSec
-            val nowIso = Instant.now().toString()
-            return@withContext Result.success(
-                demoState.copy(
-                    firebaseSynced = true,
-                    config = demoConfig,
-                    availableAttendanceDates = listOf(demoState.attendance.date),
-                    status = demoState.status.copy(
-                        online = true,
-                        uptimeSec = uptime,
-                        updatedAt = nowIso
-                    ),
-                    liveCamera = demoState.liveCamera.copy(timestamp = nowIso)
-                )
-            )
-        }
-
         runCatching {
             // Single atomic GET /robot.json avoids 19 sequential TLS calls & syncs all nodes cleanly
             val robotJson = httpGetJson(conn, "robot")
@@ -190,64 +130,6 @@ class RobotRepository(
             }
             put("timestamp", System.currentTimeMillis())
         }
-        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-            val estop = mode == RobotMode.EMERGENCY_STOP
-            val nowIso = Instant.now().toString()
-            val newHead = if (mode == RobotMode.ATTENDANCE) HeadState("UP", true, nowIso) else demoState.status.headState
-            val newNotifs = if (estop) {
-                listOf(
-                    RobotNotification(
-                        id = "notif_${System.currentTimeMillis()}",
-                        type = "EMERGENCY_STOP",
-                        severity = "CRITICAL",
-                        title = "Robot Emergency Stop",
-                        message = "E-STOP triggered — all robot motors halted.",
-                        playSound = true,
-                        timestamp = nowIso
-                    )
-                ) + demoState.notifications
-            } else demoState.notifications
-            val newLoc = location?.ifBlank { null } ?: demoState.status.currentLocation
-            val updatedMotors = demoState.status.motors.copy(
-                estopActive = estop,
-                headState = newHead.state,
-                driveDirection = if (estop) "STOPPED" else demoState.status.motors.driveDirection,
-                activeDriveSpeed = if (estop) 0f else demoState.status.motors.activeDriveSpeed,
-                leftPwm = if (estop) 0f else demoState.status.motors.leftPwm,
-                rightPwm = if (estop) 0f else demoState.status.motors.rightPwm
-            )
-            demoState = demoState.copy(
-                status = demoState.status.copy(
-                    state = mode.wireValue,
-                    currentLocation = newLoc,
-                    headState = newHead,
-                    motors = updatedMotors,
-                    controls = demoState.status.controls.copy(
-                        activeMode = mode.wireValue,
-                        currentLocation = newLoc,
-                        driveDirection = updatedMotors.driveDirection,
-                        activeDriveSpeed = updatedMotors.activeDriveSpeed,
-                        leftMotorPwm = updatedMotors.leftPwm,
-                        rightMotorPwm = updatedMotors.rightPwm,
-                        estopActive = estop,
-                        lastAction = "mode:${mode.wireValue}",
-                        lastActionAt = nowIso
-                    )
-                ),
-                commandAck = CommandAck(mode.wireValue, "accepted", nowIso),
-                notifications = newNotifs,
-                logs = listOf(
-                    LogEntry(
-                        id = "log_${System.currentTimeMillis()}",
-                        level = if (estop) "WARNING" else "INFO",
-                        mode = "MAIN",
-                        message = "Mode switched -> ${mode.wireValue}",
-                        timestamp = nowIso
-                    )
-                ) + demoState.logs
-            )
-            return@withContext Result.success(Unit)
-        }
         runCatching { httpRequest(conn, "PUT", "robot/command", payload) }
     }
 
@@ -255,23 +137,6 @@ class RobotRepository(
         withContext(Dispatchers.IO) {
             val clean = InputValidator.sanitizeLocation(location)
             if (clean.isBlank()) return@withContext Result.failure(IllegalArgumentException("Location cannot be empty"))
-            val nowIso = Instant.now().toString()
-            if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-                demoState = demoState.copy(
-                    status = demoState.status.copy(
-                        currentLocation = clean,
-                        controls = demoState.status.controls.copy(
-                            currentLocation = clean,
-                            lastAction = "location:$clean",
-                            lastActionAt = nowIso
-                        )
-                    ),
-                    logs = listOf(
-                        LogEntry("loc_${System.currentTimeMillis()}", "INFO", "LOCATION", "Robot location -> $clean", nowIso)
-                    ) + demoState.logs
-                )
-                return@withContext Result.success(Unit)
-            }
             val payload = JSONObject().apply {
                 put("action", "set_location")
                 put("location", clean)
@@ -303,89 +168,6 @@ class RobotRepository(
             if (enabled != null) put("enabled", enabled)
             put("timestamp", System.currentTimeMillis())
         }
-        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-            val nowIso = Instant.now().toString()
-            val m = demoState.status.motors
-            val h = demoState.status.headState
-            val updatedHead = when (action) {
-                "lift_up" -> HeadState("UP", true, nowIso)
-                "lift_down" -> HeadState("DOWN", false, nowIso)
-                else -> h
-            }
-            val drvSpd = InputValidator.clampSpeed(speed ?: m.driveSpeed)
-            val updatedMotors = when (action) {
-                "forward" -> m.copy(driveDirection = "FORWARD", activeDriveSpeed = drvSpd, leftPwm = drvSpd, rightPwm = drvSpd, driveSpeed = drvSpd, estopActive = false)
-                "backward" -> m.copy(driveDirection = "BACKWARD", activeDriveSpeed = drvSpd, leftPwm = -drvSpd, rightPwm = -drvSpd, driveSpeed = drvSpd, estopActive = false)
-                "left" -> m.copy(driveDirection = "LEFT", activeDriveSpeed = drvSpd, leftPwm = -drvSpd, rightPwm = drvSpd, driveSpeed = drvSpd, estopActive = false)
-                "right" -> m.copy(driveDirection = "RIGHT", activeDriveSpeed = drvSpd, leftPwm = drvSpd, rightPwm = -drvSpd, driveSpeed = drvSpd, estopActive = false)
-                "stop" -> m.copy(driveDirection = "STOPPED", activeDriveSpeed = 0f, leftPwm = 0f, rightPwm = 0f, estopActive = false)
-                "lift_up" -> m.copy(headState = "UP")
-                "lift_down" -> m.copy(headState = "DOWN")
-                "pan" -> m.copy(panAngleDeg = InputValidator.clampPanAngle(angle ?: m.panAngleDeg))
-                "sweep" -> m.copy(panAngleDeg = 0f, isSweeping = false)
-                "chin_up" -> m.copy(chinAngleDeg = demoConfig.chinUpAngle, chinState = "UP")
-                "chin_down" -> m.copy(chinAngleDeg = demoConfig.chinDownAngle, chinState = "DOWN")
-                "chin_center" -> m.copy(chinAngleDeg = 0f, chinState = "CENTER")
-                "chin" -> {
-                    val a = InputValidator.clampChinAngle(angle ?: 0f)
-                    val st = when {
-                        a > 5f -> "UP"
-                        a < -5f -> "DOWN"
-                        else -> "CENTER"
-                    }
-                    m.copy(chinAngleDeg = a, chinState = st)
-                }
-                "estop" -> m.copy(driveDirection = "STOPPED", activeDriveSpeed = 0f, leftPwm = 0f, rightPwm = 0f, isSweeping = false, estopActive = true)
-                "clear_estop" -> m.copy(estopActive = false)
-                else -> m.copy(driveSpeed = speed ?: m.driveSpeed, estopActive = false)
-            }
-            val newState = when (action) {
-                "estop" -> "EMERGENCY_STOP"
-                "clear_estop" -> "IDLE"
-                "speak", "autofocus", "snapshot", "obstacle_toggle", "safe_shutdown", "reboot" -> demoState.status.state
-                else -> "MANUAL_OVERRIDE"
-            }
-            val newAvoid = if (action == "obstacle_toggle") (enabled ?: !demoState.status.obstacleAvoidance)
-            else demoState.status.obstacleAvoidance
-            val cleanSpoken = if (action == "speak") InputValidator.sanitizeSpeechText(text.orEmpty()) else demoState.status.controls.lastAnnouncement
-            val msg = when (action) {
-                "speak" -> "Robot announced: \"$cleanSpoken\""
-                "chin_up" -> "Chin servo tilted UP (+${demoConfig.chinUpAngle.toInt()}°)"
-                "chin_down" -> "Chin servo tilted DOWN (${demoConfig.chinDownAngle.toInt()}°)"
-                "chin_center" -> "Chin servo centered (0°)"
-                "safe_shutdown" -> "Admin triggered SAFE SHUTDOWN"
-                "reboot" -> "Admin triggered SAFE REBOOT"
-                "clear_estop" -> "Emergency stop cleared -> IDLE"
-                else -> "Control action: $action"
-            }
-            demoState = demoState.copy(
-                status = demoState.status.copy(
-                    state = newState,
-                    obstacleAvoidance = newAvoid,
-                    headState = updatedHead,
-                    motors = updatedMotors,
-                    controls = demoState.status.controls.copy(
-                        activeMode = newState,
-                        driveDirection = updatedMotors.driveDirection,
-                        driveSpeedPct = (updatedMotors.driveSpeed * 100).toInt(),
-                        activeDriveSpeed = updatedMotors.activeDriveSpeed,
-                        leftMotorPwm = updatedMotors.leftPwm,
-                        rightMotorPwm = updatedMotors.rightPwm,
-                        panAngleDeg = updatedMotors.panAngleDeg,
-                        chinAngleDeg = updatedMotors.chinAngleDeg,
-                        chinState = updatedMotors.chinState,
-                        isSweeping = updatedMotors.isSweeping,
-                        estopActive = updatedMotors.estopActive,
-                        obstacleAvoidance = newAvoid,
-                        lastAction = action,
-                        lastActionAt = nowIso,
-                        lastAnnouncement = cleanSpoken
-                    )
-                ),
-                logs = listOf(LogEntry("act_${System.currentTimeMillis()}", "INFO", "CONTROL", msg, nowIso)) + demoState.logs
-            )
-            return@withContext Result.success(Unit)
-        }
         runCatching { httpRequest(conn, "PUT", "robot/manual_control", payload) }
     }
 
@@ -400,31 +182,14 @@ class RobotRepository(
         val cleanRoll = student.rollNo.trim().take(30)
         val cleanDept = student.department.trim().take(60)
         val nowIso = student.createdAt.ifBlank { Instant.now().toString() }
-        val normalized = student.copy(
-            id = cleanId,
-            name = cleanName,
-            classYear = cleanYear,
-            rollNo = cleanRoll,
-            department = cleanDept,
-            createdAt = nowIso
-        )
         val payload = JSONObject().apply {
-            put("id", normalized.id)
-            put("name", normalized.name)
-            put("class_year", normalized.classYear)
-            if (normalized.rollNo.isNotBlank()) put("roll_no", normalized.rollNo)
-            if (normalized.department.isNotBlank()) put("department", normalized.department)
-            if (normalized.createdBy.isNotBlank()) put("created_by", normalized.createdBy.take(80))
-            put("created_at", normalized.createdAt.take(40))
-        }
-        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-            demoState = demoState.copy(
-                studentRegistry = listOf(normalized) + demoState.studentRegistry.filterNot { it.id == cleanId },
-                logs = listOf(
-                    LogEntry("stu_${System.currentTimeMillis()}", "INFO", "STUDENTS", "Student details saved: $cleanName ($cleanId, $cleanYear) — no login", nowIso)
-                ) + demoState.logs
-            )
-            return@withContext Result.success(Unit)
+            put("id", cleanId)
+            put("name", cleanName)
+            put("class_year", cleanYear)
+            if (cleanRoll.isNotBlank()) put("roll_no", cleanRoll)
+            if (cleanDept.isNotBlank()) put("department", cleanDept)
+            if (student.createdBy.isNotBlank()) put("created_by", student.createdBy.take(80))
+            put("created_at", nowIso.take(40))
         }
         runCatching { httpRequest(conn, "PUT", "robot/student_registry/$cleanId", payload) }
     }
@@ -440,45 +205,12 @@ class RobotRepository(
         if (cleanName.isBlank()) return@withContext Result.failure(IllegalArgumentException("Enter student name."))
         val cleanId = InputValidator.sanitizeStudentId(studentId.ifBlank { cleanName.uppercase() })
         val cleanYear = InputValidator.sanitizeLocation(classYear.ifBlank { "1st Year" })
-        val reqTs = System.currentTimeMillis()
-
         val payload = JSONObject().apply {
             put("student_id", cleanId)
             put("name", cleanName)
             put("class_year", cleanYear)
             if (!imageB64.isNullOrBlank()) put("image_b64", imageB64)
-            put("timestamp", reqTs)
-        }
-        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-            val nowIso = Instant.now().toString()
-            val updatedRegistry = if (demoState.studentRegistry.any { it.id == cleanId }) {
-                demoState.studentRegistry
-            } else {
-                listOf(StudentProfile(cleanId, cleanName, cleanYear, createdAt = nowIso)) + demoState.studentRegistry
-            }
-            demoState = demoState.copy(
-                status = demoState.status.copy(state = "FACE_ENROLL"),
-                studentRegistry = updatedRegistry,
-                enrollmentStatus = EnrollmentStatus(
-                    studentId = cleanId,
-                    name = cleanName,
-                    classYear = cleanYear,
-                    step = 3,
-                    totalSteps = 3,
-                    pose = "review",
-                    status = "REVIEW",
-                    instruction = "3-step scan captured (1. Blink Straight, 2. Turn Left, 3. Turn Right). Staff: review and tap OK to save or Reattempt to rescan.",
-                    capturedPoses = listOf("straight", "left", "right"),
-                    attempt = 1,
-                    requestTimestamp = reqTs,
-                    previews = emptyMap(),
-                    updatedAt = nowIso
-                ),
-                logs = listOf(
-                    LogEntry("enr_${System.currentTimeMillis()}", "INFO", "ENROLL", "Robot camera opened for 3-Step Face ID scan: $cleanName ($cleanId) — awaiting staff OK/Reattempt", nowIso)
-                ) + demoState.logs
-            )
-            return@withContext Result.success(Unit)
+            put("timestamp", System.currentTimeMillis())
         }
         runCatching { httpRequest(conn, "PUT", "robot/enroll_request", payload) }
     }
@@ -502,68 +234,6 @@ class RobotRepository(
             put("decision", cleanDecision)
             put("timestamp", System.currentTimeMillis())
         }
-        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-            val nowIso = Instant.now().toString()
-            val cur = demoState.enrollmentStatus
-            when (cleanDecision) {
-                "accept" -> {
-                    val reg = demoState.studentRegistry.firstOrNull { it.id == cleanId }
-                    val stuName = cur.name.ifBlank { reg?.name ?: cleanId }
-                    val stuYear = cur.classYear.ifBlank { reg?.classYear ?: "1st Year" }
-                    val enrolled = EnrolledStudent(
-                        id = cleanId,
-                        name = stuName,
-                        classYear = stuYear,
-                        anglesEnrolled = listOf("straight", "left", "right"),
-                        enrolledAt = nowIso
-                    )
-                    demoState = demoState.copy(
-                        status = demoState.status.copy(state = "IDLE"),
-                        enrollmentStatus = cur.copy(
-                            status = "COMPLETED",
-                            pose = "done",
-                            instruction = "Face ID confirmed & saved for $stuName ($cleanId) on attempt #$attempt.",
-                            updatedAt = nowIso
-                        ),
-                        enrolledStudents = listOf(enrolled) + demoState.enrolledStudents.filterNot { it.id == cleanId },
-                        logs = listOf(
-                            LogEntry("enr_ok_${System.currentTimeMillis()}", "INFO", "ENROLL", "Staff clicked OK — Face ID saved for $stuName ($cleanId)", nowIso)
-                        ) + demoState.logs
-                    )
-                }
-                "reattempt" -> {
-                    val nextAttempt = (attempt + 1).coerceAtMost(20)
-                    demoState = demoState.copy(
-                        status = demoState.status.copy(state = "FACE_ENROLL"),
-                        enrollmentStatus = cur.copy(
-                            status = "REVIEW",
-                            pose = "review",
-                            attempt = nextAttempt,
-                            instruction = "Reattempt #$nextAttempt captured (Blink Straight, Left, Right). Check previews and click OK or Reattempt again.",
-                            updatedAt = nowIso
-                        ),
-                        logs = listOf(
-                            LogEntry("enr_re_${System.currentTimeMillis()}", "INFO", "ENROLL", "Staff clicked Reattempt (#$nextAttempt) for ${cur.name}", nowIso)
-                        ) + demoState.logs
-                    )
-                }
-                else -> {
-                    demoState = demoState.copy(
-                        status = demoState.status.copy(state = "IDLE"),
-                        enrollmentStatus = cur.copy(
-                            status = "CANCELLED",
-                            pose = "cancelled",
-                            instruction = "Enrollment cancelled by staff — no Face ID saved.",
-                            updatedAt = nowIso
-                        ),
-                        logs = listOf(
-                            LogEntry("enr_cx_${System.currentTimeMillis()}", "INFO", "ENROLL", "Staff cancelled Face ID enrollment for ${cur.name}", nowIso)
-                        ) + demoState.logs
-                    )
-                }
-            }
-            return@withContext Result.success(Unit)
-        }
         runCatching { httpRequest(conn, "PUT", "robot/enroll_decision", payload) }
     }
 
@@ -578,36 +248,18 @@ class RobotRepository(
         val cleanTitle = assignment.title.trim().take(100)
         if (cleanTitle.isBlank()) return@withContext Result.failure(IllegalArgumentException("Enter task title."))
         val cleanClass = InputValidator.sanitizeLocation(assignment.className.ifBlank { "1st Year" })
-        val normalized = assignment.copy(
-            title = cleanTitle,
-            className = cleanClass,
-            assignedStaff = assignment.assignedStaff.trim().take(80),
-            timeSlot = assignment.timeSlot.trim().take(30),
-            instructions = assignment.instructions.trim().take(300),
-            createdBy = assignment.createdBy.trim().take(80),
-            createdAt = assignment.createdAt.ifBlank { Instant.now().toString() }
-        )
         val payload = JSONObject().apply {
-            put("title", normalized.title)
-            put("class_name", normalized.className)
-            put("mode", normalized.mode)
-            put("status", normalized.status)
-            if (normalized.assignedStaff.isNotBlank()) put("assigned_staff", normalized.assignedStaff)
-            if (normalized.timeSlot.isNotBlank()) put("time_slot", normalized.timeSlot)
-            if (normalized.instructions.isNotBlank()) put("instructions", normalized.instructions)
-            if (normalized.createdBy.isNotBlank()) put("created_by", normalized.createdBy)
-            put("created_at", normalized.createdAt.take(40))
+            put("title", cleanTitle)
+            put("class_name", cleanClass)
+            put("mode", assignment.mode)
+            put("status", assignment.status)
+            if (assignment.assignedStaff.isNotBlank()) put("assigned_staff", assignment.assignedStaff.trim().take(80))
+            if (assignment.timeSlot.isNotBlank()) put("time_slot", assignment.timeSlot.trim().take(30))
+            if (assignment.instructions.isNotBlank()) put("instructions", assignment.instructions.trim().take(300))
+            if (assignment.createdBy.isNotBlank()) put("created_by", assignment.createdBy.trim().take(80))
+            put("created_at", assignment.createdAt.ifBlank { Instant.now().toString() }.take(40))
         }
-        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-            demoState = demoState.copy(
-                assignments = listOf(normalized) + demoState.assignments,
-                logs = listOf(
-                    LogEntry("asgn_${System.currentTimeMillis()}", "INFO", "ASSIGN", "Admin assigned '${normalized.title}' -> ${normalized.className} (${normalized.mode})", normalized.createdAt)
-                ) + demoState.logs
-            )
-            return@withContext Result.success(Unit)
-        }
-        runCatching { httpRequest(conn, "PUT", "robot/assignments/${normalized.id}", payload) }
+        runCatching { httpRequest(conn, "PUT", "robot/assignments/${assignment.id}", payload) }
     }
 
     suspend fun updateWorkAssignmentStatus(
@@ -615,18 +267,6 @@ class RobotRepository(
         assignmentId: String,
         newStatus: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-            val nowIso = Instant.now().toString()
-            demoState = demoState.copy(
-                assignments = demoState.assignments.map {
-                    if (it.id == assignmentId) it.copy(status = newStatus) else it
-                },
-                logs = listOf(
-                    LogEntry("asgn_st_${System.currentTimeMillis()}", "INFO", "ASSIGN", "Assignment $assignmentId -> $newStatus", nowIso)
-                ) + demoState.logs
-            )
-            return@withContext Result.success(Unit)
-        }
         val payload = JSONObject().apply { put("status", newStatus) }
         runCatching { httpRequest(conn, "PATCH", "robot/assignments/$assignmentId", payload) }
     }
@@ -644,21 +284,6 @@ class RobotRepository(
                 put("status", booking.status)
                 put("created_at", booking.createdAt)
             }
-            if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-                demoState = demoState.copy(
-                    bookings = listOf(booking) + demoState.bookings,
-                    logs = listOf(
-                        LogEntry(
-                            id = "bk_${System.currentTimeMillis()}",
-                            level = "INFO",
-                            mode = "BOOKING",
-                            message = "${booking.staffName} booked robot for ${booking.className} (${booking.timeSlot})",
-                            timestamp = Instant.now().toString()
-                        )
-                    ) + demoState.logs
-                )
-                return@withContext Result.success(Unit)
-            }
             runCatching { httpRequest(conn, "PUT", "robot/bookings/${booking.id}", payload) }
         }
 
@@ -667,20 +292,6 @@ class RobotRepository(
         bookingId: String,
         newStatus: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-            val updated = demoState.bookings.map { b ->
-                if (b.id == bookingId) b.copy(status = newStatus)
-                else if (newStatus == "IN_PROGRESS" && b.status == "IN_PROGRESS") b.copy(status = "COMPLETED")
-                else b
-            }
-            demoState = demoState.copy(
-                bookings = updated,
-                logs = listOf(
-                    LogEntry("bk_${System.currentTimeMillis()}", "INFO", "BOOKING", "Booking $bookingId -> $newStatus", Instant.now().toString())
-                ) + demoState.logs
-            )
-            return@withContext Result.success(Unit)
-        }
         val payload = JSONObject().apply { put("status", newStatus) }
         runCatching { httpRequest(conn, "PATCH", "robot/bookings/$bookingId", payload) }
     }
@@ -709,29 +320,6 @@ class RobotRepository(
                 put("obstacle_avoidance_enabled", cfg.obstacleAvoidanceEnabled)
                 put("obstacle_backup_sec", cfg.obstacleBackupSec.toDouble())
             }
-            if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-                demoConfig = cfg
-                demoState = demoState.copy(
-                    status = demoState.status.copy(
-                        languageMode = cfg.languageMode,
-                        tamilVoice = cfg.tamilVoice,
-                        englishVoice = cfg.englishVoice,
-                        enableResearch = cfg.enableResearch,
-                        obstacleAvoidance = cfg.obstacleAvoidanceEnabled,
-                        motors = demoState.status.motors.copy(driveSpeed = cfg.defaultDriveSpeed)
-                    ),
-                    logs = listOf(
-                        LogEntry(
-                            id = "cfg_${System.currentTimeMillis()}",
-                            level = "INFO",
-                            mode = "CONFIG",
-                            message = "Admin updated config (lang=${cfg.languageMode}, chin=+${cfg.chinUpAngle.toInt()}/${cfg.chinDownAngle.toInt()}°, speed=${cfg.defaultDriveSpeed})",
-                            timestamp = Instant.now().toString()
-                        )
-                    ) + demoState.logs
-                )
-                return@withContext Result.success(Unit)
-            }
             runCatching { httpRequest(conn, "PUT", "robot/config", payload) }
         }
 
@@ -746,20 +334,6 @@ class RobotRepository(
         if (role != UserRole.ADMIN) {
             return@withContext Result.failure(SecurityException("Only Admin can create Staff accounts."))
         }
-        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-            if (!InputValidator.isValidEmail(email)) return@withContext Result.failure(IllegalArgumentException("Enter valid email."))
-            if (!InputValidator.isStrongPassword(password)) return@withContext Result.failure(IllegalArgumentException("Password must be 8+ characters."))
-            val newUser = ManagedUser(
-                uid = "demo_staff_${System.currentTimeMillis()}",
-                name = name.trim(),
-                email = email.trim(),
-                department = department.trim().ifBlank { "Engineering" },
-                role = "staff",
-                active = true
-            )
-            demoState = demoState.copy(managedUsers = demoState.managedUsers + newUser)
-            return@withContext Result.success(Unit)
-        }
         authClient.createStaffAccount(conn.authToken, conn.firebaseUrl, email, password, name, department).map { Unit }
     }
 
@@ -771,14 +345,6 @@ class RobotRepository(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (role != UserRole.ADMIN) {
             return@withContext Result.failure(SecurityException("Only Admin can manage accounts."))
-        }
-        if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-            demoState = demoState.copy(
-                managedUsers = demoState.managedUsers.map {
-                    if (it.uid == targetUser.uid) it.copy(active = active) else it
-                }
-            )
-            return@withContext Result.success(Unit)
         }
         val payload = JSONObject().apply {
             put("role", targetUser.role)
@@ -797,35 +363,16 @@ class RobotRepository(
                 put("content", content.take(200_000))
                 put("uploaded_at", Instant.now().toString())
             }
-            if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-                demoState = demoState.copy(
-                    logs = listOf(
-                        LogEntry(
-                            id = "syl_${System.currentTimeMillis()}",
-                            level = "INFO",
-                            mode = "TUTOR",
-                            message = "Uploaded syllabus '${title.ifBlank { "Course_Syllabus" }}' (${content.length} chars)",
-                            timestamp = Instant.now().toString()
-                        )
-                    ) + demoState.logs
-                )
-                return@withContext Result.success(Unit)
-            }
             runCatching { httpRequest(conn, "PUT", "robot/syllabus", payload) }
         }
 
-    suspend fun askDemoOrLogQuestion(conn: ConnectionConfig, question: String, langMode: String): Result<Unit> =
+    suspend fun submitStudentQuestion(conn: ConnectionConfig, question: String, langMode: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             val cleanQ = question.trim().take(500)
             val isTa = langMode == "tamil" ||
                 cleanQ.any { it in '\u0B80'..'\u0BFF' } ||
                 listOf("enna", "epdi", "eppadi", "panna", "podanum", "sollu").any { cleanQ.lowercase().contains(it) }
             val replyLang = if (langMode == "english") "en" else if (isTa || langMode == "tamil") "ta" else "en"
-            val answer = if (replyLang == "ta") {
-                "நல்ல கேள்வி! Raspberry Pi 5 GPIO-ல் 3.3V பாதுகாப்புக்காக LED உடன் 220 Ohm Resistor தொடரில் இணைக்க வேண்டும்."
-            } else {
-                "Great question! Always place a 220 ohm current-limiting resistor in series with an LED on a 3.3V Raspberry Pi 5 GPIO pin."
-            }
             val payload = JSONObject().apply {
                 put("mode", "TUTOR")
                 put("topic", "Staff Classroom Q&A")
@@ -833,26 +380,8 @@ class RobotRepository(
                 put("detected_lang", if (isTa) "ta" else "en")
                 put("reply_lang", replyLang)
                 put("researched", true)
-                put("answer", answer)
+                put("answer", "Sent to robot Tutor mode for live voice response.")
                 put("timestamp", Instant.now().toString())
-            }
-            if (conn.demoMode || conn.firebaseUrl.isBlank()) {
-                demoState = demoState.copy(
-                    qaHistory = listOf(
-                        QaEntry(
-                            id = "qa_${System.currentTimeMillis()}",
-                            mode = "TUTOR",
-                            topic = "Staff Classroom Q&A",
-                            question = cleanQ,
-                            detectedLang = if (isTa) "ta" else "en",
-                            replyLang = replyLang,
-                            researched = true,
-                            answer = answer,
-                            timestamp = Instant.now().toString()
-                        )
-                    ) + demoState.qaHistory
-                )
-                return@withContext Result.success(Unit)
             }
             runCatching { httpRequest(conn, "POST", "robot/qa_history", payload) }
         }
@@ -1361,139 +890,5 @@ class RobotRepository(
                 timestamp = obj.optString("timestamp", "")
             )
         }.sortedByDescending { it.timestamp }.take(80).toList()
-    }
-
-    private fun createInitialDemoSnapshot(): RobotSnapshot {
-        val today = LocalDate.now().toString()
-        val nowTime = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
-        val nowIso = Instant.now().toString()
-        return RobotSnapshot(
-            status = RobotStatus(
-                online = true,
-                state = "TUTOR",
-                currentLocation = "1st Year",
-                uptimeSec = 42.0,
-                simulationMode = true,
-                geminiMock = false,
-                languageMode = "auto",
-                tamilVoice = "ta-IN-PallaviNeural",
-                englishVoice = "en-IN-NeerjaNeural",
-                enableResearch = true,
-                obstacleAvoidance = true,
-                ultrasonicCm = 112.5,
-                updatedAt = nowIso,
-                headState = HeadState("DOWN", false, nowIso),
-                motors = MotorStatus(headState = "DOWN", driveDirection = "STOPPED", activeDriveSpeed = 0f, leftPwm = 0f, rightPwm = 0f, panAngleDeg = 0f, chinAngleDeg = 0f, chinState = "CENTER", isSweeping = false, estopActive = false, driveSpeed = 0.65f),
-                controls = RealtimeControlsState(
-                    activeMode = "TUTOR",
-                    currentLocation = "1st Year",
-                    driveDirection = "STOPPED",
-                    driveSpeedPct = 65,
-                    activeDriveSpeed = 0f,
-                    leftMotorPwm = 0f,
-                    rightMotorPwm = 0f,
-                    panAngleDeg = 0f,
-                    chinAngleDeg = 0f,
-                    chinState = "CENTER",
-                    isSweeping = false,
-                    estopActive = false,
-                    obstacleAvoidance = true,
-                    pathBlocked = false,
-                    obstacleReason = "clear",
-                    ultrasonicCm = 112.5,
-                    cameraActive = true,
-                    languageMode = "auto",
-                    tamilVoice = "ta-IN-PallaviNeural",
-                    englishVoice = "en-IN-NeerjaNeural",
-                    enableResearch = true,
-                    lastAction = "mode:TUTOR",
-                    lastActionAt = nowIso
-                ),
-                system = SystemHealth(cpuTempC = 46.2, overheating = false, cpuPct = 22.0, ramPct = 38.5, diskPct = 41.0, wifiRssiDbm = -49, wifiSignalPct = 82),
-                battery = BatteryStatus(available = true, voltage = 12.4, batteryPct = 80.0, lowBattery = false)
-            ),
-            enrolledStudents = listOf(
-                EnrolledStudent("STU001", "Arjun Kumar", "1st Year", listOf("straight", "left", "right"), enrolledAt = nowIso),
-                EnrolledStudent("STU002", "Priya Dharshini", "1st Year", listOf("straight", "left", "right"), enrolledAt = nowIso)
-            ),
-            studentRegistry = listOf(
-                StudentProfile("STU001", "Arjun Kumar", "1st Year", "26EC01", "ECE", "Prof. Arun Kumar", nowIso),
-                StudentProfile("STU002", "Priya Dharshini", "1st Year", "26EC02", "ECE", "Prof. Arun Kumar", nowIso),
-                StudentProfile("STU003", "Karthik Raja", "1st Year", "26EC03", "ECE", "Prof. Arun Kumar", nowIso),
-                StudentProfile("STU004", "Divya Sri", "1st Year", "26EC04", "ECE", "Prof. Arun Kumar", nowIso),
-                StudentProfile("STU005", "Owshik", "2nd Year", "25EC05", "ECE", "Prof. Meena Devi", nowIso)
-            ),
-            assignments = listOf(
-                WorkAssignment(
-                    id = "asgn_demo_1",
-                    title = "Morning Attendance & Syllabus Recap",
-                    className = "1st Year",
-                    mode = "ATTENDANCE",
-                    assignedStaff = "Prof. Arun Kumar",
-                    timeSlot = "09:00 - 09:30",
-                    instructions = "Run 180° Face ID attendance sweep then start Unit 2 Tutor mode.",
-                    status = "ASSIGNED",
-                    createdBy = "Sajath (Admin)",
-                    createdAt = nowIso
-                )
-            ),
-            monthlySummary = MonthlyAttendanceSummary(
-                windowStart = LocalDate.now().minusMonths(1).toString(),
-                windowEnd = today,
-                lowAttendanceThresholdPct = 75.0,
-                totalStudentsTracked = 4,
-                lowAttendanceCount = 1,
-                students = listOf(
-                    MonthlyStudentStat("STU004", "Divya Sri", "1st Year", 11, 9, 20, 55.0, true),
-                    MonthlyStudentStat("STU003", "Karthik Raja", "1st Year", 17, 3, 20, 85.0, false),
-                    MonthlyStudentStat("STU002", "Priya Dharshini", "1st Year", 18, 2, 20, 90.0, false),
-                    MonthlyStudentStat("STU001", "Arjun Kumar", "1st Year", 19, 1, 20, 95.0, false)
-                )
-            ),
-            bookings = listOf(
-                ClassBooking("bk_demo_1", "demo_staff_1", "Prof. Arun Kumar", "ECE", "1st Year", "Embedded Systems & PWM", "09:30 - 10:20", "TUTOR", "IN_PROGRESS", nowIso),
-                ClassBooking("bk_demo_2", "demo_staff_2", "Prof. Meena Devi", "CSE", "2nd Year", "Breadboard Circuit Debugging", "11:00 - 12:00", "CIRCUIT_DEBUG", "BOOKED", nowIso)
-            ),
-            liveCamera = LiveCameraFrame("", false, "clear", 0.96f, 0.92f, 0.95f, nowIso),
-            attendance = AttendanceReport(
-                date = today,
-                location = "1st Year",
-                totalPresent = 3,
-                totalAbsent = 1,
-                present = listOf(
-                    AttendanceRecord("STU001", "Arjun Kumar", "PRESENT", 0.94, "-30.0", nowTime),
-                    AttendanceRecord("STU002", "Priya Dharshini", "PRESENT", 0.91, "0.0", nowTime),
-                    AttendanceRecord("STU003", "Karthik Raja", "PRESENT", 0.88, "+30.0", nowTime)
-                ),
-                absent = listOf(
-                    AttendanceRecord("STU004", "Divya Sri", "ABSENT", 0.0, "", nowTime)
-                )
-            ),
-            qaHistory = listOf(
-                QaEntry("qa_demo_1", "TUTOR", "DC Motors & PWM", "LED burn aagama irukka enna resistor podanum?", "ta", "ta", true, "Raspberry Pi 5-ன் 3.3V GPIO பின்களில் LED எரியாமல் இருக்க 220 Ohm Resistor தொடரில் இணைக்க வேண்டும்.", nowIso),
-                QaEntry("qa_demo_2", "TUTOR", "Pi 5 GPIO", "Why use lgpio on Raspberry Pi 5?", "en", "en", true, "Raspberry Pi 5 uses the RP1 I/O controller, so gpiozero + lgpio is required.", nowIso)
-            ),
-            deliveries = listOf(
-                LabDelivery("del_demo_1", "Bring two 220 ohm resistors and one red LED", listOf(LabDeliveryItem("220 ohm resistor", 2, "Shelf A1"), LabDeliveryItem("red led", 1, "Shelf A2")), "Always place a 220 ohm resistor in series.", "DELIVERED", nowIso)
-            ),
-            circuitDebugs = listOf(
-                CircuitDebugEntry("cd_demo_1", 1, "Red LED not lighting up", "", listOf("Breadboard", "Red LED", "220 Ohm Resistor"), listOf("Disconnect 5V before moving wires."), listOf("LED cathode not on GND rail."), listOf("Connect anode through 220 ohm resistor to GPIO 17.", "Move cathode to GND rail."), false, nowIso)
-            ),
-            alerts = listOf(
-                ProctorAlert("alert_demo_1", "EXAM_MALPRACTICE_SUSPECTED", 45.0, "Excessive head turn right (yaw=+38.4°) for 2.8s", "Subject glancing toward adjacent desk.", "", nowIso)
-            ),
-            notifications = listOf(
-                RobotNotification("notif_demo_1", "EXAM_MALPRACTICE_SUSPECTED", "CRITICAL", "Exam Malpractice Alert", "Excessive head turn right detected at +45°.", true, nowIso)
-            ),
-            managedUsers = listOf(
-                ManagedUser("demo_admin_1", "Sajath (Admin)", "admin@classroom-robot.app", "Robotics", "admin", true),
-                ManagedUser("demo_staff_1", "Prof. Arun Kumar", "staff01@classroom-robot.app", "ECE", "staff", true),
-                ManagedUser("demo_staff_2", "Prof. Meena Devi", "staff02@classroom-robot.app", "CSE", "staff", true)
-            ),
-            logs = listOf(
-                LogEntry("log_1", "INFO", "MAIN", "Classroom Robot online [DEMO MODE]", nowIso),
-                LogEntry("log_2", "INFO", "TUTOR", "Active in 1st Year — Embedded Systems & PWM", nowIso)
-            )
-        )
     }
 }

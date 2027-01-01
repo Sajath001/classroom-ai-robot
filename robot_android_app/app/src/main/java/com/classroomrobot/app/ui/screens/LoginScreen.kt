@@ -45,15 +45,13 @@ fun LoginScreen(
         role: UserRole,
         email: String,
         password: String,
-        demoMode: Boolean,
         url: String
     ) -> Unit
 ) {
     val p = LocalRobotPalette.current
     var selectedRole by remember { mutableStateOf(UserRole.ADMIN) }
-    var useDemoMode by remember { mutableStateOf(initialConnection.demoMode) }
-    var email by remember { mutableStateOf(if (initialConnection.demoMode) "admin@classroom-robot.app" else "sajathbw@gmail.com") }
-    var password by remember { mutableStateOf(if (initialConnection.demoMode) "Admin@123" else "") }
+    var email by remember { mutableStateOf("sajathbw@gmail.com") }
+    var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var firebaseUrl by remember { mutableStateOf(initialConnection.firebaseUrl) }
 
@@ -126,10 +124,7 @@ fun LoginScreen(
                     selected = selectedRole == UserRole.ADMIN,
                     onClick = {
                         selectedRole = UserRole.ADMIN
-                        if (useDemoMode) {
-                            email = "admin@classroom-robot.app"
-                            password = "Admin@123"
-                        } else if (email.isBlank() || email == "staff01@classroom-robot.app") {
+                        if (email.isBlank() || email == "staff01@classroom-robot.app") {
                             email = "sajathbw@gmail.com"
                         }
                         onClearError()
@@ -142,10 +137,7 @@ fun LoginScreen(
                     selected = selectedRole == UserRole.STAFF,
                     onClick = {
                         selectedRole = UserRole.STAFF
-                        if (useDemoMode) {
-                            email = "staff01@classroom-robot.app"
-                            password = "Staff@123"
-                        } else if (email.isBlank() || email == "sajathbw@gmail.com") {
+                        if (email.isBlank() || email == "sajathbw@gmail.com") {
                             email = "staff01@classroom-robot.app"
                         }
                         onClearError()
@@ -219,61 +211,26 @@ fun LoginScreen(
 
             HorizontalDivider(color = p.divider)
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Offline Demo Mode", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
-                    Text(
-                        "Preview all 6 screens & controls offline",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = p.textMuted
-                    )
-                }
-                Switch(
-                    checked = useDemoMode,
-                    onCheckedChange = { checked ->
-                        useDemoMode = checked
-                        if (checked) {
-                            email = if (selectedRole == UserRole.ADMIN) "admin@classroom-robot.app" else "staff01@classroom-robot.app"
-                            password = if (selectedRole == UserRole.ADMIN) "Admin@123" else "Staff@123"
-                        } else {
-                            password = ""
-                        }
-                        onClearError()
-                    },
-                    modifier = Modifier.testTag("demo_mode_switch")
-                )
-            }
-
-            if (!useDemoMode) {
-                OutlinedTextField(
-                    value = firebaseUrl,
-                    onValueChange = { firebaseUrl = it },
-                    label = { Text("Firebase RTDB HTTPS URL") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            OutlinedTextField(
+                value = firebaseUrl,
+                onValueChange = { firebaseUrl = it },
+                label = { Text("Firebase RTDB HTTPS URL") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().testTag("firebase_url_field")
+            )
 
             GlossyButton(
                 text = if (isSigningIn) "Authenticating..." else "Sign In as ${selectedRole.label}",
-                onClick = { onSignIn(selectedRole, email, password, useDemoMode, firebaseUrl) },
-                enabled = email.isNotBlank() && password.isNotBlank() && (useDemoMode || firebaseUrl.isNotBlank()),
+                onClick = { onSignIn(selectedRole, email, password, firebaseUrl) },
+                enabled = email.isNotBlank() && password.isNotBlank() && firebaseUrl.isNotBlank(),
                 loading = isSigningIn,
                 icon = Icons.Default.Check,
                 modifier = Modifier.fillMaxWidth().testTag("sign_in_btn")
             )
 
             Text(
-                text = if (useDemoMode) {
-                    "Demo — Admin: admin@classroom-robot.app / Admin@123 • Staff: staff01@classroom-robot.app / Staff@123"
-                } else {
-                    "Protected by Firebase Auth + Server RBAC Rules. Students cannot access."
-                },
+                text = "Live Firebase Auth + Server RBAC Rules. Students cannot access.",
                 style = MaterialTheme.typography.labelSmall,
                 color = p.textMuted
             )

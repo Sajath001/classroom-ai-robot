@@ -28,53 +28,44 @@ class AllPagesUiTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private fun demoState(role: UserRole, themeMode: ThemeMode = ThemeMode.LIGHT): RobotUiState {
-        val repo = RobotRepository()
-        val snap = runBlocking {
-            repo.fetchSnapshot(ConnectionConfig(demoMode = true), "2026-12-25", role).getOrThrow()
-        }
-        val user = if (role == UserRole.ADMIN) {
-            LoggedInUser("demo_admin_1", "admin@classroom-robot.app", "Sajath (Admin)", "Robotics", UserRole.ADMIN)
-        } else {
-            LoggedInUser("demo_staff_1", "staff01@classroom-robot.app", "Prof. Arun Kumar", "ECE", UserRole.STAFF)
-        }
-        return RobotUiState(
-            isLoggedIn = true,
-            currentUser = user,
-            userRole = role,
-            themeMode = themeMode,
-            connection = ConnectionConfig(demoMode = true),
-            snapshot = snap
-        )
-    }
+    private fun demoState(role: UserRole, themeMode: ThemeMode = ThemeMode.LIGHT): RobotUiState =
+        TestFixtures.sampleUiState(role, themeMode)
 
     @Test
-    fun page1_loginScreen_rendersAndTogglesRoleAndTheme() {
+    fun page1_loginScreen_rendersLogoLiveFirebaseOnlyAndTogglesRoleAndTheme() {
         var signedInRole: UserRole? = null
+        var signedInEmail = ""
         var themeCycled = false
 
         composeRule.setContent {
             ClassroomRobotTheme(themeMode = ThemeMode.LIGHT) {
                 LoginScreen(
-                    initialConnection = ConnectionConfig(demoMode = true),
+                    initialConnection = ConnectionConfig(),
                     themeMode = ThemeMode.LIGHT,
                     isSigningIn = false,
                     loginError = null,
                     onCycleTheme = { themeCycled = true },
                     onClearError = {},
-                    onSignIn = { role, _, _, _, _ -> signedInRole = role }
+                    onSignIn = { role, email, _, _ ->
+                        signedInRole = role
+                        signedInEmail = email
+                    }
                 )
             }
         }
 
         composeRule.onNodeWithTag("app_logo_hero").assertIsDisplayed()
         composeRule.onNodeWithText("Classroom AI Robot").assertIsDisplayed()
+        // Demo login must be completely removed
+        composeRule.onNodeWithTag("demo_mode_switch").assertDoesNotExist()
         composeRule.onNodeWithTag("login_theme_btn").performClick()
         assertTrue(themeCycled)
 
         composeRule.onNodeWithTag("role_staff_chip").performClick()
+        composeRule.onNodeWithTag("login_password_field").performScrollTo().performTextInput("RobotStaff@2027")
         composeRule.onNodeWithTag("sign_in_btn").performScrollTo().performClick()
         assertEquals(UserRole.STAFF, signedInRole)
+        assertEquals("staff01@classroom-robot.app", signedInEmail)
     }
 
     @Test

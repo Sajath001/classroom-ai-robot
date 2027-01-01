@@ -62,13 +62,12 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     private var hasLoadedRemoteConfig: Boolean = false
 
     private fun loadInitialState(): RobotUiState {
-        val demo = store.getBoolean(SecureSessionStore.KEY_DEMO_MODE, false)
         val savedUrl = store.getString(SecureSessionStore.KEY_FIREBASE_URL, "")
         val url = savedUrl.ifBlank { DEFAULT_FIREBASE_URL }
         val theme = ThemeMode.fromWire(store.getString(SecureSessionStore.KEY_THEME_MODE, "system"))
         return RobotUiState(
             themeMode = theme,
-            connection = ConnectionConfig(demoMode = demo, firebaseUrl = url, authToken = "")
+            connection = ConnectionConfig(firebaseUrl = url, authToken = "")
         )
     }
 
@@ -90,44 +89,15 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         role: UserRole,
         email: String,
         password: String,
-        demoMode: Boolean,
         firebaseUrl: String
     ) {
         val cleanUrl = firebaseUrl.trim().trimEnd('/').ifBlank { DEFAULT_FIREBASE_URL }
-        if (demoMode) {
-            val user = repository.authenticateDemoUser(role, email, password)
-            if (user == null) {
-                _uiState.update {
-                    it.copy(
-                        loginError = "Invalid Demo credentials. Use admin@classroom-robot.app / Admin@123 or staff01@classroom-robot.app / Staff@123 (Students blocked)."
-                    )
-                }
-                return
-            }
-            store.putBoolean(SecureSessionStore.KEY_DEMO_MODE, true)
-            store.putString(SecureSessionStore.KEY_FIREBASE_URL, cleanUrl)
-            _uiState.update {
-                it.copy(
-                    isLoggedIn = true,
-                    isSigningIn = false,
-                    currentUser = user,
-                    userRole = user.role,
-                    loginError = null,
-                    connection = ConnectionConfig(demoMode = true, firebaseUrl = cleanUrl, authToken = ""),
-                    errorMessage = null
-                )
-            }
-            startPolling()
-            return
-        }
-
         _uiState.update { it.copy(isSigningIn = true, loginError = null) }
         viewModelScope.launch {
             repository.authClient.signInWithEmail(email, password, role, cleanUrl)
                 .onSuccess { session ->
                     refreshToken = session.refreshToken
                     tokenExpiryMs = session.expiresAtMs
-                    store.putBoolean(SecureSessionStore.KEY_DEMO_MODE, false)
                     store.putString(SecureSessionStore.KEY_FIREBASE_URL, cleanUrl)
                     store.putString(SecureSessionStore.KEY_ID_TOKEN, session.idToken)
                     store.putString(SecureSessionStore.KEY_REFRESH_TOKEN, session.refreshToken)
@@ -141,7 +111,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
                             currentUser = session.user,
                             userRole = session.user.role,
                             loginError = null,
-                            connection = ConnectionConfig(demoMode = false, firebaseUrl = cleanUrl, authToken = session.idToken),
+                            connection = ConnectionConfig(firebaseUrl = cleanUrl, authToken = session.idToken),
                             errorMessage = null
                         )
                     }
@@ -183,8 +153,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun ensureFreshToken() {
-        val state = _uiState.value
-        if (state.connection.demoMode || refreshToken.isBlank()) return
+        if (refreshToken.isBlank()) return
         if (System.currentTimeMillis() < tokenExpiryMs - 300_000L) return
         repository.authClient.refreshIdToken(refreshToken)
             .onSuccess { (newToken, newExpiry) ->
@@ -760,12 +729,12 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     fun sendStudentQuestion(question: String) {
         if (question.isBlank()) return
         viewModelScope.launch {
-            repository.askDemoOrLogQuestion(
+            repository.submitStudentQuestion(
                 _uiState.value.connection,
                 question.trim(),
                 _uiState.value.snapshot.status.languageMode
             ).onSuccess {
-                _uiState.update { it.copy(toastMessage = "Question analyzed & answered!") }
+                _uiState.update { it.copy(toastMessage = "Question logged & sent to robot!") }
                 refreshNow()
             }
         }
