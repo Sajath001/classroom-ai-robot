@@ -72,6 +72,11 @@ class MotorController:
         self.current_pan_angle: float = 0.0
         self.current_chin_angle: float = config.MOTION.chin_center_angle
         self.chin_state: str = "CENTER"
+        self.drive_direction: str = "STOPPED"
+        self.active_drive_speed: float = 0.0
+        self.left_pwm: float = 0.0
+        self.right_pwm: float = 0.0
+        self.is_sweeping: bool = False
         self.on_head_state_change: Optional[Callable[[str], None]] = None
 
     # -------------------------------------------------------------------------
@@ -140,6 +145,11 @@ class MotorController:
             self.left_motor.stop()
             self.right_motor.stop()
             self.head_lift_motor.stop()
+            self.drive_direction = "STOPPED"
+            self.active_drive_speed = 0.0
+            self.left_pwm = 0.0
+            self.right_pwm = 0.0
+            self.is_sweeping = False
         logger.warning("EMERGENCY STOP triggered — all motors halted.")
 
     def clear_emergency_stop(self) -> None:
@@ -184,25 +194,47 @@ class MotorController:
         step_delay = config.MOTION.ramp_duration_sec / steps if steps > 1 else 0.0
 
         with self._lock:
+            if left_dir > 0 and right_dir > 0:
+                self.drive_direction = "FORWARD"
+            elif left_dir < 0 and right_dir < 0:
+                self.drive_direction = "BACKWARD"
+            elif left_dir < 0 and right_dir > 0:
+                self.drive_direction = "LEFT"
+            elif left_dir > 0 and right_dir < 0:
+                self.drive_direction = "RIGHT"
+            else:
+                self.drive_direction = "STOPPED"
+            self.active_drive_speed = spd if self.drive_direction != "STOPPED" else 0.0
+
             for i in range(1, steps + 1):
                 if self._estop_event.is_set():
                     self.left_motor.stop()
                     self.right_motor.stop()
+                    self.drive_direction = "STOPPED"
+                    self.active_drive_speed = 0.0
+                    self.left_pwm = 0.0
+                    self.right_pwm = 0.0
                     return
                 frac_spd = spd * (i / steps)
                 if left_dir > 0:
                     self.left_motor.forward(frac_spd)
+                    self.left_pwm = frac_spd
                 elif left_dir < 0:
                     self.left_motor.backward(frac_spd)
+                    self.left_pwm = -frac_spd
                 else:
                     self.left_motor.stop()
+                    self.left_pwm = 0.0
 
                 if right_dir > 0:
                     self.right_motor.forward(frac_spd)
+                    self.right_pwm = frac_spd
                 elif right_dir < 0:
                     self.right_motor.backward(frac_spd)
+                    self.right_pwm = -frac_spd
                 else:
                     self.right_motor.stop()
+                    self.right_pwm = 0.0
 
                 if step_delay > 0 and i < steps:
                     time.sleep(step_delay)
@@ -238,6 +270,10 @@ class MotorController:
         with self._lock:
             self.left_motor.stop()
             self.right_motor.stop()
+            self.drive_direction = "STOPPED"
+            self.active_drive_speed = 0.0
+            self.left_pwm = 0.0
+            self.right_pwm = 0.0
 
     def drive_for_duration(
         self,
@@ -374,14 +410,18 @@ class MotorController:
         if angles[-1] != end:
             angles.append(end)
 
-        for angle in angles:
-            if self._estop_event.is_set() or (stop_event and stop_event.is_set()):
-                break
-            if self.pan_to(float(angle), settle_sec=settle_sec, smooth=True, stop_event=stop_event):
-                yield float(angle)
+        self.is_sweeping = True
+        try:
+            for angle in angles:
+                if self._estop_event.is_set() or (stop_event and stop_event.is_set()):
+                    break
+                if self.pan_to(float(angle), settle_sec=settle_sec, smooth=True, stop_event=stop_event):
+                    yield float(angle)
 
-        if return_to_center and not self._estop_event.is_set():
-            self.center_head(stop_event=stop_event)
+            if return_to_center and not self._estop_event.is_set():
+                self.center_head(stop_event=stop_event)
+        finally:
+            self.is_sweeping = False
 
     # -------------------------------------------------------------------------
     # Chin / Tilt Servo (Chin Up / Chin Down / Center)
@@ -456,11 +496,16 @@ class MotorController:
     # -------------------------------------------------------------------------
     def get_status(self) -> dict[str, object]:
         return {
+            "drive_direction": self.drive_direction,
+            "active_drive_speed": round(self.active_drive_speed, 2),
+            "left_pwm": round(self.left_pwm, 2),
+            "right_pwm": round(self.right_pwm, 2),
             "pan_angle_deg": round(self.current_pan_angle, 1),
             "chin_angle_deg": round(self.current_chin_angle, 1),
             "chin_state": self.chin_state,
+            "is_sweeping": self.is_sweeping,
             "estop_active": self._estop_event.is_set(),
-            "drive_speed": config.MOTION.default_drive_speed,
+            "drive_speed": round(config.MOTION.default_drive_speed, 2),
             "devices": self._hal.get_device_states(),
         }
 

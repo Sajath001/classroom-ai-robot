@@ -153,11 +153,43 @@ data class HeadState(
 
 data class MotorStatus(
     val headState: String = "DOWN",
+    val driveDirection: String = "STOPPED",
+    val activeDriveSpeed: Float = 0f,
+    val leftPwm: Float = 0f,
+    val rightPwm: Float = 0f,
     val panAngleDeg: Float = 0f,
     val chinAngleDeg: Float = 0f,
     val chinState: String = "CENTER",
+    val isSweeping: Boolean = false,
     val estopActive: Boolean = false,
     val driveSpeed: Float = 0.65f
+)
+
+data class RealtimeControlsState(
+    val activeMode: String = "IDLE",
+    val currentLocation: String = "1st Year",
+    val driveDirection: String = "STOPPED",
+    val driveSpeedPct: Int = 65,
+    val activeDriveSpeed: Float = 0f,
+    val leftMotorPwm: Float = 0f,
+    val rightMotorPwm: Float = 0f,
+    val panAngleDeg: Float = 0f,
+    val chinAngleDeg: Float = 0f,
+    val chinState: String = "CENTER",
+    val isSweeping: Boolean = false,
+    val estopActive: Boolean = false,
+    val obstacleAvoidance: Boolean = true,
+    val pathBlocked: Boolean = false,
+    val obstacleReason: String = "clear",
+    val ultrasonicCm: Double? = null,
+    val cameraActive: Boolean = true,
+    val languageMode: String = "auto",
+    val tamilVoice: String = "ta-IN-PallaviNeural",
+    val englishVoice: String = "en-IN-NeerjaNeural",
+    val enableResearch: Boolean = true,
+    val lastAction: String = "none",
+    val lastActionAt: String = "",
+    val lastAnnouncement: String = ""
 )
 
 data class RobotStatus(
@@ -176,6 +208,7 @@ data class RobotStatus(
     val ultrasonicCm: Double? = null,
     val updatedAt: String = "",
     val motors: MotorStatus = MotorStatus(),
+    val controls: RealtimeControlsState = RealtimeControlsState(),
     val headState: HeadState = HeadState(),
     val system: SystemHealth = SystemHealth(),
     val battery: BatteryStatus = BatteryStatus()

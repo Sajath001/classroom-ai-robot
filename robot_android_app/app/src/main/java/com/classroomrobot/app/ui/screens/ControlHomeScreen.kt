@@ -178,6 +178,23 @@ fun ControlHomeScreen(
                     )
                 }
 
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    KpiMetricTile(
+                        label = "Drive & Servos",
+                        value = status.controls.driveDirection,
+                        accent = if (status.controls.driveDirection == "STOPPED") p.textMuted else p.success,
+                        sublabel = "Pan ${status.controls.panAngleDeg.roundToInt()}° • Chin ${status.controls.chinState}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiMetricTile(
+                        label = "Last Control",
+                        value = status.controls.lastAction,
+                        accent = p.accent,
+                        sublabel = "Obstacle ${if (status.controls.obstacleAvoidance) "ON" else "OFF"}",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
                 if (ack.mode.isNotBlank()) {
                     Text(
                         text = "Last ACK: ${ack.mode} (${ack.status})",

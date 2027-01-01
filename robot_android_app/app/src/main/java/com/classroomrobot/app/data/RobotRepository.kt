@@ -176,14 +176,31 @@ class RobotRepository(
                     )
                 ) + demoState.notifications
             } else demoState.notifications
+            val newLoc = location?.ifBlank { null } ?: demoState.status.currentLocation
+            val updatedMotors = demoState.status.motors.copy(
+                estopActive = estop,
+                headState = newHead.state,
+                driveDirection = if (estop) "STOPPED" else demoState.status.motors.driveDirection,
+                activeDriveSpeed = if (estop) 0f else demoState.status.motors.activeDriveSpeed,
+                leftPwm = if (estop) 0f else demoState.status.motors.leftPwm,
+                rightPwm = if (estop) 0f else demoState.status.motors.rightPwm
+            )
             demoState = demoState.copy(
                 status = demoState.status.copy(
                     state = mode.wireValue,
-                    currentLocation = location?.ifBlank { null } ?: demoState.status.currentLocation,
+                    currentLocation = newLoc,
                     headState = newHead,
-                    motors = demoState.status.motors.copy(
+                    motors = updatedMotors,
+                    controls = demoState.status.controls.copy(
+                        activeMode = mode.wireValue,
+                        currentLocation = newLoc,
+                        driveDirection = updatedMotors.driveDirection,
+                        activeDriveSpeed = updatedMotors.activeDriveSpeed,
+                        leftMotorPwm = updatedMotors.leftPwm,
+                        rightMotorPwm = updatedMotors.rightPwm,
                         estopActive = estop,
-                        headState = newHead.state
+                        lastAction = "mode:${mode.wireValue}",
+                        lastActionAt = nowIso
                     )
                 ),
                 commandAck = CommandAck(mode.wireValue, "accepted", nowIso),
@@ -210,7 +227,14 @@ class RobotRepository(
             val nowIso = Instant.now().toString()
             if (conn.demoMode || conn.firebaseUrl.isBlank()) {
                 demoState = demoState.copy(
-                    status = demoState.status.copy(currentLocation = clean),
+                    status = demoState.status.copy(
+                        currentLocation = clean,
+                        controls = demoState.status.controls.copy(
+                            currentLocation = clean,
+                            lastAction = "location:$clean",
+                            lastActionAt = nowIso
+                        )
+                    ),
                     logs = listOf(
                         LogEntry("loc_${System.currentTimeMillis()}", "INFO", "LOCATION", "Robot location -> $clean", nowIso)
                     ) + demoState.logs
@@ -257,11 +281,17 @@ class RobotRepository(
                 "lift_down" -> HeadState("DOWN", false, nowIso)
                 else -> h
             }
+            val drvSpd = InputValidator.clampSpeed(speed ?: m.driveSpeed)
             val updatedMotors = when (action) {
+                "forward" -> m.copy(driveDirection = "FORWARD", activeDriveSpeed = drvSpd, leftPwm = drvSpd, rightPwm = drvSpd, driveSpeed = drvSpd, estopActive = false)
+                "backward" -> m.copy(driveDirection = "BACKWARD", activeDriveSpeed = drvSpd, leftPwm = -drvSpd, rightPwm = -drvSpd, driveSpeed = drvSpd, estopActive = false)
+                "left" -> m.copy(driveDirection = "LEFT", activeDriveSpeed = drvSpd, leftPwm = -drvSpd, rightPwm = drvSpd, driveSpeed = drvSpd, estopActive = false)
+                "right" -> m.copy(driveDirection = "RIGHT", activeDriveSpeed = drvSpd, leftPwm = drvSpd, rightPwm = -drvSpd, driveSpeed = drvSpd, estopActive = false)
+                "stop" -> m.copy(driveDirection = "STOPPED", activeDriveSpeed = 0f, leftPwm = 0f, rightPwm = 0f, estopActive = false)
                 "lift_up" -> m.copy(headState = "UP")
                 "lift_down" -> m.copy(headState = "DOWN")
                 "pan" -> m.copy(panAngleDeg = InputValidator.clampPanAngle(angle ?: m.panAngleDeg))
-                "sweep" -> m.copy(panAngleDeg = 0f)
+                "sweep" -> m.copy(panAngleDeg = 0f, isSweeping = false)
                 "chin_up" -> m.copy(chinAngleDeg = demoConfig.chinUpAngle, chinState = "UP")
                 "chin_down" -> m.copy(chinAngleDeg = demoConfig.chinDownAngle, chinState = "DOWN")
                 "chin_center" -> m.copy(chinAngleDeg = 0f, chinState = "CENTER")
@@ -274,7 +304,7 @@ class RobotRepository(
                     }
                     m.copy(chinAngleDeg = a, chinState = st)
                 }
-                "estop" -> m.copy(estopActive = true)
+                "estop" -> m.copy(driveDirection = "STOPPED", activeDriveSpeed = 0f, leftPwm = 0f, rightPwm = 0f, isSweeping = false, estopActive = true)
                 "clear_estop" -> m.copy(estopActive = false)
                 else -> m.copy(driveSpeed = speed ?: m.driveSpeed, estopActive = false)
             }
@@ -286,8 +316,9 @@ class RobotRepository(
             }
             val newAvoid = if (action == "obstacle_toggle") (enabled ?: !demoState.status.obstacleAvoidance)
             else demoState.status.obstacleAvoidance
+            val cleanSpoken = if (action == "speak") InputValidator.sanitizeSpeechText(text.orEmpty()) else demoState.status.controls.lastAnnouncement
             val msg = when (action) {
-                "speak" -> "Robot announced: \"${InputValidator.sanitizeSpeechText(text.orEmpty())}\""
+                "speak" -> "Robot announced: \"$cleanSpoken\""
                 "chin_up" -> "Chin servo tilted UP (+${demoConfig.chinUpAngle.toInt()}°)"
                 "chin_down" -> "Chin servo tilted DOWN (${demoConfig.chinDownAngle.toInt()}°)"
                 "chin_center" -> "Chin servo centered (0°)"
@@ -301,7 +332,24 @@ class RobotRepository(
                     state = newState,
                     obstacleAvoidance = newAvoid,
                     headState = updatedHead,
-                    motors = updatedMotors
+                    motors = updatedMotors,
+                    controls = demoState.status.controls.copy(
+                        activeMode = newState,
+                        driveDirection = updatedMotors.driveDirection,
+                        driveSpeedPct = (updatedMotors.driveSpeed * 100).toInt(),
+                        activeDriveSpeed = updatedMotors.activeDriveSpeed,
+                        leftMotorPwm = updatedMotors.leftPwm,
+                        rightMotorPwm = updatedMotors.rightPwm,
+                        panAngleDeg = updatedMotors.panAngleDeg,
+                        chinAngleDeg = updatedMotors.chinAngleDeg,
+                        chinState = updatedMotors.chinState,
+                        isSweeping = updatedMotors.isSweeping,
+                        estopActive = updatedMotors.estopActive,
+                        obstacleAvoidance = newAvoid,
+                        lastAction = action,
+                        lastActionAt = nowIso,
+                        lastAnnouncement = cleanSpoken
+                    )
                 ),
                 logs = listOf(LogEntry("act_${System.currentTimeMillis()}", "INFO", "CONTROL", msg, nowIso)) + demoState.logs
             )
@@ -844,6 +892,7 @@ class RobotRepository(
     private fun parseStatus(json: JSONObject?, locJson: JSONObject?, headJson: JSONObject?): RobotStatus {
         if (json == null) return RobotStatus(online = false)
         val m = json.optJSONObject("motors")
+        val c = json.optJSONObject("controls")
         val s = json.optJSONObject("system")
         val b = json.optJSONObject("battery")
         val updatedAt = json.optString("updated_at", "")
@@ -852,38 +901,82 @@ class RobotRepository(
             ?: "DOWN"
         val classesArr = locJson?.optJSONArray("available_classes")
         val availableClasses = if (classesArr != null && classesArr.length() > 0) {
-            (0 until classesArr.length()).mapNotNull { classesArr.optString(it).takeIf { c -> c.isNotBlank() } }
+            (0 until classesArr.length()).mapNotNull { classesArr.optString(it).takeIf { cl -> cl.isNotBlank() } }
         } else DEFAULT_CLASSROOM_LOCATIONS
+
+        val stateStr = json.optString("state", "IDLE")
+        val locStr = json.optString("current_location", "")
+            .ifBlank { locJson?.optString("current_location", "1st Year") ?: "1st Year" }
+        val ultraVal = if (json.isNull("ultrasonic_cm") || !json.has("ultrasonic_cm")) null else json.optDouble("ultrasonic_cm")
+        val langMode = json.optString("language_mode", "auto")
+        val tamilVoice = json.optString("tamil_voice", "ta-IN-PallaviNeural")
+        val englishVoice = json.optString("english_voice", "en-IN-NeerjaNeural")
+        val enableRes = json.optBoolean("enable_research", true)
+        val obsAvoid = json.optBoolean("obstacle_avoidance", true)
+
+        val motorStatus = MotorStatus(
+            headState = headStateStr,
+            driveDirection = m?.optString("drive_direction", "STOPPED") ?: "STOPPED",
+            activeDriveSpeed = (m?.optDouble("active_drive_speed", 0.0) ?: 0.0).toFloat(),
+            leftPwm = (m?.optDouble("left_pwm", 0.0) ?: 0.0).toFloat(),
+            rightPwm = (m?.optDouble("right_pwm", 0.0) ?: 0.0).toFloat(),
+            panAngleDeg = (m?.optDouble("pan_angle_deg", 0.0) ?: 0.0).toFloat(),
+            chinAngleDeg = (m?.optDouble("chin_angle_deg", 0.0) ?: 0.0).toFloat(),
+            chinState = m?.optString("chin_state", "CENTER") ?: "CENTER",
+            isSweeping = m?.optBoolean("is_sweeping", false) ?: false,
+            estopActive = m?.optBoolean("estop_active", false) ?: false,
+            driveSpeed = (m?.optDouble("drive_speed", 0.65) ?: 0.65).toFloat()
+        )
+
+        val controlsState = RealtimeControlsState(
+            activeMode = c?.optString("active_mode", stateStr)?.ifBlank { stateStr } ?: stateStr,
+            currentLocation = c?.optString("current_location", locStr)?.ifBlank { locStr } ?: locStr,
+            driveDirection = c?.optString("drive_direction", motorStatus.driveDirection) ?: motorStatus.driveDirection,
+            driveSpeedPct = c?.optInt("drive_speed_pct", (motorStatus.driveSpeed * 100).toInt()) ?: (motorStatus.driveSpeed * 100).toInt(),
+            activeDriveSpeed = (c?.optDouble("active_drive_speed", motorStatus.activeDriveSpeed.toDouble()) ?: motorStatus.activeDriveSpeed.toDouble()).toFloat(),
+            leftMotorPwm = (c?.optDouble("left_motor_pwm", motorStatus.leftPwm.toDouble()) ?: motorStatus.leftPwm.toDouble()).toFloat(),
+            rightMotorPwm = (c?.optDouble("right_motor_pwm", motorStatus.rightPwm.toDouble()) ?: motorStatus.rightPwm.toDouble()).toFloat(),
+            panAngleDeg = (c?.optDouble("pan_angle_deg", motorStatus.panAngleDeg.toDouble()) ?: motorStatus.panAngleDeg.toDouble()).toFloat(),
+            chinAngleDeg = (c?.optDouble("chin_angle_deg", motorStatus.chinAngleDeg.toDouble()) ?: motorStatus.chinAngleDeg.toDouble()).toFloat(),
+            chinState = c?.optString("chin_state", motorStatus.chinState) ?: motorStatus.chinState,
+            isSweeping = c?.optBoolean("is_sweeping", motorStatus.isSweeping) ?: motorStatus.isSweeping,
+            estopActive = c?.optBoolean("estop_active", motorStatus.estopActive) ?: motorStatus.estopActive,
+            obstacleAvoidance = c?.optBoolean("obstacle_avoidance", obsAvoid) ?: obsAvoid,
+            pathBlocked = c?.optBoolean("path_blocked", false) ?: false,
+            obstacleReason = c?.optString("obstacle_reason", "clear") ?: "clear",
+            ultrasonicCm = if (c == null || c.isNull("ultrasonic_cm") || !c.has("ultrasonic_cm")) ultraVal else c.optDouble("ultrasonic_cm"),
+            cameraActive = c?.optBoolean("camera_active", true) ?: true,
+            languageMode = c?.optString("language_mode", langMode) ?: langMode,
+            tamilVoice = c?.optString("tamil_voice", tamilVoice) ?: tamilVoice,
+            englishVoice = c?.optString("english_voice", englishVoice) ?: englishVoice,
+            enableResearch = c?.optBoolean("enable_research", enableRes) ?: enableRes,
+            lastAction = c?.optString("last_action", "none") ?: "none",
+            lastActionAt = c?.optString("last_action_at", "") ?: "",
+            lastAnnouncement = c?.optString("last_announcement", "") ?: ""
+        )
 
         return RobotStatus(
             online = isTimestampFresh(updatedAt),
-            state = json.optString("state", "IDLE"),
-            currentLocation = json.optString("current_location", "")
-                .ifBlank { locJson?.optString("current_location", "1st Year") ?: "1st Year" },
+            state = stateStr,
+            currentLocation = locStr,
             availableClasses = availableClasses,
             uptimeSec = json.optDouble("uptime_sec", 0.0),
             simulationMode = json.optBoolean("simulation_mode", true),
             geminiMock = json.optBoolean("gemini_mock", true),
-            languageMode = json.optString("language_mode", "auto"),
-            tamilVoice = json.optString("tamil_voice", "ta-IN-PallaviNeural"),
-            englishVoice = json.optString("english_voice", "en-IN-NeerjaNeural"),
-            enableResearch = json.optBoolean("enable_research", true),
-            obstacleAvoidance = json.optBoolean("obstacle_avoidance", true),
-            ultrasonicCm = if (json.isNull("ultrasonic_cm") || !json.has("ultrasonic_cm")) null else json.optDouble("ultrasonic_cm"),
+            languageMode = langMode,
+            tamilVoice = tamilVoice,
+            englishVoice = englishVoice,
+            enableResearch = enableRes,
+            obstacleAvoidance = obsAvoid,
+            ultrasonicCm = ultraVal,
             updatedAt = updatedAt,
             headState = HeadState(
                 state = headStateStr,
                 isUp = headJson?.optBoolean("is_up", headStateStr == "UP") ?: (headStateStr == "UP"),
                 updatedAt = headJson?.optString("updated_at", "") ?: ""
             ),
-            motors = MotorStatus(
-                headState = headStateStr,
-                panAngleDeg = (m?.optDouble("pan_angle_deg", 0.0) ?: 0.0).toFloat(),
-                chinAngleDeg = (m?.optDouble("chin_angle_deg", 0.0) ?: 0.0).toFloat(),
-                chinState = m?.optString("chin_state", "CENTER") ?: "CENTER",
-                estopActive = m?.optBoolean("estop_active", false) ?: false,
-                driveSpeed = (m?.optDouble("drive_speed", 0.65) ?: 0.65).toFloat()
-            ),
+            motors = motorStatus,
+            controls = controlsState,
             system = SystemHealth(
                 cpuTempC = s?.optDouble("cpu_temp_c", 0.0) ?: 0.0,
                 overheating = s?.optBoolean("overheating", false) ?: false,
@@ -1231,7 +1324,32 @@ class RobotRepository(
                 ultrasonicCm = 112.5,
                 updatedAt = nowIso,
                 headState = HeadState("DOWN", false, nowIso),
-                motors = MotorStatus(headState = "DOWN", panAngleDeg = 0f, chinAngleDeg = 0f, chinState = "CENTER", estopActive = false, driveSpeed = 0.65f),
+                motors = MotorStatus(headState = "DOWN", driveDirection = "STOPPED", activeDriveSpeed = 0f, leftPwm = 0f, rightPwm = 0f, panAngleDeg = 0f, chinAngleDeg = 0f, chinState = "CENTER", isSweeping = false, estopActive = false, driveSpeed = 0.65f),
+                controls = RealtimeControlsState(
+                    activeMode = "TUTOR",
+                    currentLocation = "1st Year",
+                    driveDirection = "STOPPED",
+                    driveSpeedPct = 65,
+                    activeDriveSpeed = 0f,
+                    leftMotorPwm = 0f,
+                    rightMotorPwm = 0f,
+                    panAngleDeg = 0f,
+                    chinAngleDeg = 0f,
+                    chinState = "CENTER",
+                    isSweeping = false,
+                    estopActive = false,
+                    obstacleAvoidance = true,
+                    pathBlocked = false,
+                    obstacleReason = "clear",
+                    ultrasonicCm = 112.5,
+                    cameraActive = true,
+                    languageMode = "auto",
+                    tamilVoice = "ta-IN-PallaviNeural",
+                    englishVoice = "en-IN-NeerjaNeural",
+                    enableResearch = true,
+                    lastAction = "mode:TUTOR",
+                    lastActionAt = nowIso
+                ),
                 system = SystemHealth(cpuTempC = 46.2, overheating = false, cpuPct = 22.0, ramPct = 38.5, diskPct = 41.0, wifiRssiDbm = -49, wifiSignalPct = 82),
                 battery = BatteryStatus(available = true, voltage = 12.4, batteryPct = 80.0, lowBattery = false)
             ),

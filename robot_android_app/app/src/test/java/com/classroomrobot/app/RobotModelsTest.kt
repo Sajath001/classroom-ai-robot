@@ -100,6 +100,15 @@ class RobotModelsTest {
         val demoConn = ConnectionConfig(demoMode = true)
 
         assertTrue(repo.setClassroomLocation(demoConn, "2nd Year").isSuccess)
+        assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "forward", speed = 0.75f).isSuccess)
+        val drivingSnap = repo.fetchSnapshot(demoConn, "2026-12-25", UserRole.STAFF).getOrThrow()
+        assertEquals("FORWARD", drivingSnap.status.controls.driveDirection)
+        assertEquals(0.75f, drivingSnap.status.controls.leftMotorPwm, 0.01f)
+        assertEquals("forward", drivingSnap.status.controls.lastAction)
+
+        assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "pan", angle = 30f).isSuccess)
+        assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "speak", text = "Hello class").isSuccess)
+        assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "stop").isSuccess)
         assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "chin_up").isSuccess)
         assertTrue(repo.sendManualControl(demoConn, UserRole.STAFF, "lift_up").isSuccess)
 
@@ -152,6 +161,9 @@ class RobotModelsTest {
         assertEquals("2nd Year", snap.status.currentLocation)
         assertEquals("UP", snap.status.motors.chinState)
         assertEquals("UP", snap.status.headState.state)
+        assertEquals("STOPPED", snap.status.controls.driveDirection)
+        assertEquals(30f, snap.status.controls.panAngleDeg, 0.1f)
+        assertEquals("Hello class", snap.status.controls.lastAnnouncement)
         assertEquals("IDLE", snap.status.state)
         assertEquals("COMPLETED", snap.enrollmentStatus.status)
         assertTrue(snap.enrolledStudents.any { it.id == "STU099" && it.anglesEnrolled.size == 3 })

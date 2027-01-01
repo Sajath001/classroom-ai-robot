@@ -55,6 +55,8 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     private var tokenExpiryMs: Long = 0L
     private var pollingJob: Job? = null
     private var driveHeartbeatJob: Job? = null
+    private var isDraggingPan: Boolean = false
+    private var isDraggingChin: Boolean = false
 
     private fun loadInitialState(): RobotUiState {
         val demo = store.getBoolean(SecureSessionStore.KEY_DEMO_MODE, false)
@@ -194,7 +196,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         pollingJob = viewModelScope.launch {
             while (isActive) {
                 refreshNow()
-                delay(1800L)
+                delay(1000L)
             }
         }
     }
@@ -215,6 +217,8 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update {
                         it.copy(
                             snapshot = snap,
+                            panAngle = if (isDraggingPan) it.panAngle else snap.status.controls.panAngleDeg,
+                            chinAngle = if (isDraggingChin) it.chinAngle else snap.status.controls.chinAngleDeg,
                             errorMessage = null,
                             lastNotificationIdSeen = newestNotif?.id ?: prevId,
                             unreadNotificationBanner = banner,
@@ -420,6 +424,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPanAngle(angle: Float, commit: Boolean) {
+        isDraggingPan = !commit
         _uiState.update { it.copy(panAngle = angle) }
         if (commit) {
             viewModelScope.launch {
@@ -430,6 +435,7 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setChinAngle(angle: Float, commit: Boolean) {
+        isDraggingChin = !commit
         _uiState.update { it.copy(chinAngle = angle) }
         if (commit) {
             viewModelScope.launch {

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.classroomrobot.app.ui.components.GlossyButton
 import com.classroomrobot.app.ui.components.GlossyCard
+import com.classroomrobot.app.ui.components.KpiMetricTile
 import com.classroomrobot.app.ui.components.SectionHeader
 import com.classroomrobot.app.ui.components.StatusPill
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
@@ -63,6 +64,7 @@ fun ManualDriveScreen(
     val p = LocalRobotPalette.current
     val status = uiState.snapshot.status
     val motors = status.motors
+    val controls = status.controls
     val cam = uiState.snapshot.liveCamera
     var announcement by remember { mutableStateOf("") }
 
@@ -74,6 +76,115 @@ fun ManualDriveScreen(
             .testTag("control_screen"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. Real-Time Robot Controls Status (Synced Live from Firebase /robot/status/controls)
+        SectionHeader(
+            title = "Real-Time Robot Controls Status",
+            subtitle = "Live Firebase sync (/robot/status/controls) — all motors, servos & safety states"
+        )
+        GlossyCard(
+            accentColor = if (controls.estopActive) p.error else p.accent,
+            contentPadding = 14.dp,
+            modifier = Modifier.testTag("realtime_controls_card")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusPill(
+                    label = if (status.online) "FIREBASE LIVE" else "OFFLINE",
+                    color = if (status.online) p.success else p.error,
+                    showDot = status.online
+                )
+                StatusPill(
+                    label = controls.activeMode,
+                    color = if (controls.estopActive) p.error else p.accentDeep
+                )
+                StatusPill(
+                    label = controls.currentLocation,
+                    color = p.accent
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                KpiMetricTile(
+                    label = "Drive",
+                    value = controls.driveDirection,
+                    accent = if (controls.driveDirection == "STOPPED") p.textMuted else p.success,
+                    sublabel = "L ${(controls.leftMotorPwm * 100).roundToInt()}% • R ${(controls.rightMotorPwm * 100).roundToInt()}%",
+                    modifier = Modifier.weight(1f).testTag("rt_drive_tile")
+                )
+                KpiMetricTile(
+                    label = "Head Lift",
+                    value = status.headState.state,
+                    accent = if (status.headState.isUp) p.success else p.accent,
+                    sublabel = "Speed ${controls.driveSpeedPct}%",
+                    modifier = Modifier.weight(1f).testTag("rt_head_tile")
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                KpiMetricTile(
+                    label = "Pan Servo",
+                    value = "${controls.panAngleDeg.roundToInt()}°",
+                    accent = p.accent,
+                    sublabel = if (controls.isSweeping) "SWEEPING 180°" else "GPIO 18",
+                    modifier = Modifier.weight(1f).testTag("rt_pan_tile")
+                )
+                KpiMetricTile(
+                    label = "Chin Servo",
+                    value = "${controls.chinState} ${controls.chinAngleDeg.roundToInt()}°",
+                    accent = p.accentDeep,
+                    sublabel = "GPIO 12",
+                    modifier = Modifier.weight(1f).testTag("rt_chin_tile")
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                KpiMetricTile(
+                    label = "Safety",
+                    value = if (controls.estopActive) "E-STOP" else "READY",
+                    accent = if (controls.estopActive) p.error else p.success,
+                    sublabel = "Obstacle ${if (controls.obstacleAvoidance) "ON" else "OFF"}",
+                    modifier = Modifier.weight(1f)
+                )
+                KpiMetricTile(
+                    label = "Voice & Cam",
+                    value = controls.languageMode.uppercase(),
+                    accent = p.accent,
+                    sublabel = if (controls.cameraActive) "Camera ACTIVE" else "Camera OFF",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Last Control: ${controls.lastAction}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = p.textPrimary,
+                    modifier = Modifier.testTag("rt_last_action_text")
+                )
+                controls.ultrasonicCm?.let { cm ->
+                    Text(
+                        text = "US ${cm.roundToInt()} cm",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (cm <= 35.0) p.error else p.textMuted
+                    )
+                }
+            }
+            if (controls.lastAnnouncement.isNotBlank()) {
+                Text(
+                    text = "Last Spoken: \"${controls.lastAnnouncement}\"",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = p.textMuted,
+                    maxLines = 2
+                )
+            }
+        }
+
         // 1. Live Camera Vision + Obstacle & Ultrasonic HUD
         SectionHeader(
             title = "Live Camera Vision",

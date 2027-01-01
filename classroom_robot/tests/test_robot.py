@@ -703,5 +703,40 @@ class TestRobotFirebaseAuth(unittest.TestCase):
         self.assertFalse(FirebaseRestAuth("", "", "").configured)
 
 
+class TestRealtimeControlsStatusInFirebase(unittest.TestCase):
+    def test_manual_controls_publish_full_controls_inside_robot_status(self) -> None:
+        from main import ClassroomRobotController
+
+        robot = ClassroomRobotController()
+        uploaded: list[dict] = []
+        robot.cloud.upload_status = uploaded.append  # type: ignore[method-assign]
+        robot.audio.speak = lambda *_a, **_kw: None  # type: ignore[method-assign]
+        try:
+            robot._on_manual_control({"action": "forward", "speed": 0.7})
+            self.assertTrue(uploaded)
+            c = uploaded[-1]["controls"]
+            self.assertEqual(c["drive_direction"], "FORWARD")
+            self.assertAlmostEqual(c["left_motor_pwm"], 0.7, places=2)
+            self.assertAlmostEqual(c["right_motor_pwm"], 0.7, places=2)
+            self.assertEqual(c["last_action"], "forward")
+            self.assertNotIn("head_state", uploaded[-1]["motors"])
+
+            robot._on_manual_control({"action": "pan", "angle": 45})
+            self.assertAlmostEqual(uploaded[-1]["controls"]["pan_angle_deg"], 45.0, places=1)
+
+            robot._on_manual_control({"action": "chin", "angle": 25})
+            self.assertAlmostEqual(uploaded[-1]["controls"]["chin_angle_deg"], 25.0, places=1)
+            self.assertEqual(uploaded[-1]["controls"]["chin_state"], "UP")
+
+            robot._on_manual_control({"action": "speak", "text": "Vanakkam students"})
+            self.assertEqual(uploaded[-1]["controls"]["last_announcement"], "Vanakkam students")
+
+            robot._on_manual_control({"action": "stop"})
+            self.assertEqual(uploaded[-1]["controls"]["drive_direction"], "STOPPED")
+            self.assertEqual(uploaded[-1]["controls"]["left_motor_pwm"], 0.0)
+        finally:
+            robot.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()

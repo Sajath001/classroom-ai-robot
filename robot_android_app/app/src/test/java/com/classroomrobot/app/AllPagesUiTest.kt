@@ -163,7 +163,9 @@ class AllPagesUiTest {
             }
         }
 
-        composeRule.onNodeWithText("Live Camera Vision").assertIsDisplayed()
+        composeRule.onNodeWithTag("realtime_controls_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("rt_last_action_text").assertTextContains("mode:TUTOR", substring = true)
+        composeRule.onNodeWithText("Live Camera Vision").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("chin_up_btn").performScrollTo().performClick()
         assertEquals("chin_up", chinCmd)
         composeRule.onNodeWithTag("chin_down_btn").performScrollTo().performClick()

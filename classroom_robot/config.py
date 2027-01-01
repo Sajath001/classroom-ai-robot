@@ -69,8 +69,8 @@ FIREBASE_API_KEY: str = os.getenv("FIREBASE_API_KEY", DEFAULT_FIREBASE_API_KEY).
 ROBOT_AUTH_EMAIL: str = os.getenv("ROBOT_AUTH_EMAIL", "").strip()
 ROBOT_AUTH_PASSWORD: str = os.getenv("ROBOT_AUTH_PASSWORD", "")
 FIREBASE_CREDENTIALS_PATH: str = os.getenv("FIREBASE_CREDENTIALS_PATH", "")
-CLOUD_POLL_INTERVAL_SEC: float = float(os.getenv("CLOUD_POLL_INTERVAL_SEC", "2.0"))
-TELEMETRY_INTERVAL_SEC: float = float(os.getenv("TELEMETRY_INTERVAL_SEC", "5.0"))
+CLOUD_POLL_INTERVAL_SEC: float = float(os.getenv("CLOUD_POLL_INTERVAL_SEC", "1.0"))
+TELEMETRY_INTERVAL_SEC: float = float(os.getenv("TELEMETRY_INTERVAL_SEC", "2.0"))
 
 # Classroom Location & Rolling 1-Month Attendance Retention
 ROBOT_DEFAULT_LOCATION: str = os.getenv("ROBOT_LOCATION", "1st Year").strip() or "1st Year"

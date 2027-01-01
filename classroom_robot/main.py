@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, Optional
 
@@ -116,6 +117,19 @@ class ClassroomRobotController:
         self._enroll_lock = threading.Lock()
         self._last_overheat_alert_ts: float = 0.0
         self._last_low_bat_alert_ts: float = 0.0
+        self._last_control_action: str = "none"
+        self._last_control_at: str = ""
+        self._last_announcement: str = ""
+        self._last_camera_scan: Dict[str, Any] = {
+            "blocked": False,
+            "reason": "clear",
+            "left_clearance": 1.0,
+            "center_clearance": 1.0,
+            "right_clearance": 1.0,
+        }
+        self._cached_sys_health: Dict[str, Any] = {}
+        self._cached_battery: Dict[str, Any] = {}
+        self._cached_ultra_cm: Optional[float] = None
 
         self.ctx = RobotContext(
             motors=self.motors,
@@ -139,6 +153,7 @@ class ClassroomRobotController:
         self.motors.on_head_state_change = self.cloud.upload_head_state
         self.cloud.on_command = self._on_cloud_command
         self.cloud.on_manual_control = self._on_manual_control
+        self.cloud.on_config_update = self._on_config_update
         self.cloud.on_syllabus_update = self._on_syllabus_update
         self.cloud.on_location_update = self._on_location_update
         self.cloud.on_enroll_request = self._on_enroll_request
@@ -184,6 +199,7 @@ class ClassroomRobotController:
             self.cloud.upload_location(clean)
         self.logger.info("Robot classroom location -> %s", clean)
         self.cloud.upload_log("INFO", "LOCATION", f"Robot location updated to {clean}")
+        self.publish_status_now(last_action=f"location:{clean}")
 
     # -------------------------------------------------------------------------
     # State Transitions
@@ -202,6 +218,7 @@ class ClassroomRobotController:
                     severity="CRITICAL",
                     play_sound=True,
                 )
+                self.publish_status_now(last_action="estop")
                 return
 
             if self.motors.is_estop_active:
@@ -212,6 +229,7 @@ class ClassroomRobotController:
             if target in (RobotState.IDLE, RobotState.MANUAL_OVERRIDE):
                 self.state = target
                 self.logger.info("State -> %s", target.value)
+                self.publish_status_now(last_action=f"mode:{target.value}")
                 return
 
             mode_impl = self.modes.get(target)
@@ -229,6 +247,7 @@ class ClassroomRobotController:
             )
             self._mode_thread.start()
             self.logger.info("Transitioned to mode: %s", target.value)
+            self.publish_status_now(last_action=f"mode:{target.value}")
 
     def _run_mode_wrapper(self, state: RobotState, mode_impl: BaseMode) -> None:
         try:
@@ -243,6 +262,7 @@ class ClassroomRobotController:
                     if self.state == state:
                         self.state = RobotState.IDLE
                         self.logger.info("Mode %s finished -> returning to IDLE.", state.value)
+                        self.publish_status_now(last_action=f"finished:{state.value}")
 
     def _stop_active_mode(self) -> None:
         if self._active_mode is not None:
@@ -291,19 +311,18 @@ class ClassroomRobotController:
                 )
                 self.cloud.upload_log("INFO", "CAMERA", f"Saved manual snapshot: {snap_path.name}")
             scan = self.navigator.detector.analyze_frame(frame)
+            scan_info = {
+                "blocked": scan.blocked,
+                "reason": scan.reason,
+                "left_clearance": scan.left_clearance,
+                "center_clearance": scan.center_clearance,
+                "right_clearance": scan.right_clearance,
+            }
+            self._last_camera_scan = scan_info
             frame_b64 = self.camera.encode_base64_thumbnail(
                 frame, max_width=320, quality=55
             )
-            self.cloud.upload_live_camera(
-                frame_b64,
-                {
-                    "blocked": scan.blocked,
-                    "reason": scan.reason,
-                    "left_clearance": scan.left_clearance,
-                    "center_clearance": scan.center_clearance,
-                    "right_clearance": scan.right_clearance,
-                },
-            )
+            self.cloud.upload_live_camera(frame_b64, scan_info)
         except Exception as exc:
             self.logger.debug("Live camera upload skipped: %s", exc)
 
@@ -316,6 +335,7 @@ class ClassroomRobotController:
             self.motors.clear_emergency_stop()
             self.transition_to(RobotState.IDLE)
             self.cloud.upload_log("INFO", "MAIN", "Emergency stop cleared from mobile app.")
+            self.publish_status_now(last_action="clear_estop")
             return
         if action == "estop":
             self.transition_to(RobotState.EMERGENCY_STOP)
@@ -323,13 +343,17 @@ class ClassroomRobotController:
         if action == "speak":
             text = str(ctrl.get("text", "")).strip()
             if text:
+                self._last_announcement = text[:300]
                 self.audio.speak(text)
+                self.publish_status_now(last_action="speak")
             return
         if action == "autofocus":
             self.camera.trigger_autofocus()
+            self.publish_status_now(last_action="autofocus")
             return
         if action == "snapshot":
             self._publish_live_camera_frame(save_snapshot_disk=True)
+            self.publish_status_now(last_action="snapshot")
             return
         if action == "set_location":
             loc = str(ctrl.get("location") or ctrl.get("class_name") or "").strip()
@@ -340,6 +364,7 @@ class ClassroomRobotController:
             self._on_enroll_request(ctrl)
             return
         if action in ("safe_shutdown", "reboot"):
+            self.publish_status_now(last_action=action)
             self._handle_power_action(action)
             return
         if action == "obstacle_toggle":
@@ -350,6 +375,7 @@ class ClassroomRobotController:
             self.cloud.upload_log(
                 "INFO", "NAV", f"Obstacle avoidance set to {config.OBSTACLE.enabled}."
             )
+            self.publish_status_now(last_action=f"obstacle_toggle:{config.OBSTACLE.enabled}")
             return
 
         if self.state not in (RobotState.IDLE, RobotState.MANUAL_OVERRIDE):
@@ -357,68 +383,64 @@ class ClassroomRobotController:
         else:
             self.state = RobotState.MANUAL_OVERRIDE
 
+        def _run_and_sync(fn: Any, action_label: str, *args: Any) -> None:
+            def _job() -> None:
+                try:
+                    fn(*args)
+                finally:
+                    self.publish_status_now(last_action=action_label)
+
+            threading.Thread(target=_job, name=f"Manual-{action_label}", daemon=True).start()
+
         wd = config.MOTION.manual_drive_timeout_sec
         if action == "forward":
             self.motors.forward(speed, watchdog_sec=wd)
+            self.publish_status_now(last_action="forward")
         elif action == "backward":
             self.motors.backward(speed, watchdog_sec=wd)
+            self.publish_status_now(last_action="backward")
         elif action == "left":
             self.motors.turn_left(speed, watchdog_sec=wd)
+            self.publish_status_now(last_action="left")
         elif action == "right":
             self.motors.turn_right(speed, watchdog_sec=wd)
+            self.publish_status_now(last_action="right")
         elif action == "stop":
             self.motors.stop_drive()
+            self.publish_status_now(last_action="stop")
         elif action == "lift_up":
-            threading.Thread(
-                target=self.motors.lift_head_up, name="ManualLiftUp", daemon=True
-            ).start()
+            self.publish_status_now(last_action="lift_up")
+            _run_and_sync(self.motors.lift_head_up, "lift_up")
         elif action == "lift_down":
-            threading.Thread(
-                target=self.motors.lower_head_down, name="ManualLiftDown", daemon=True
-            ).start()
+            self.publish_status_now(last_action="lift_down")
+            _run_and_sync(self.motors.lower_head_down, "lift_down")
         elif action == "pan" and "angle" in ctrl:
             self.motors.pan_to(float(ctrl["angle"]))
+            self.publish_status_now(last_action=f"pan:{float(ctrl['angle']):.0f}")
         elif action == "chin_up":
-            threading.Thread(
-                target=self.motors.chin_up, name="ManualChinUp", daemon=True
-            ).start()
+            _run_and_sync(self.motors.chin_up, "chin_up")
         elif action == "chin_down":
-            threading.Thread(
-                target=self.motors.chin_down, name="ManualChinDown", daemon=True
-            ).start()
+            _run_and_sync(self.motors.chin_down, "chin_down")
         elif action == "chin_center":
-            threading.Thread(
-                target=self.motors.center_chin, name="ManualChinCenter", daemon=True
-            ).start()
+            _run_and_sync(self.motors.center_chin, "chin_center")
         elif action == "chin" and "angle" in ctrl:
             self.motors.chin_to(float(ctrl["angle"]))
+            self.publish_status_now(last_action=f"chin:{float(ctrl['angle']):.0f}")
         elif action == "sweep":
-            threading.Thread(
-                target=lambda: list(self.motors.sweep_180(return_to_center=True)),
-                name="ManualSweep",
-                daemon=True,
-            ).start()
+            self.publish_status_now(last_action="sweep")
+            _run_and_sync(lambda: list(self.motors.sweep_180(return_to_center=True)), "sweep")
         elif action == "rotate_left_90":
-            threading.Thread(
-                target=self.motors.drive_for_duration,
-                args=("left", config.MOTION.lab_turn_90_sec),
-                name="ManualTurnL90",
-                daemon=True,
-            ).start()
+            self.publish_status_now(last_action="rotate_left_90")
+            _run_and_sync(self.motors.drive_for_duration, "rotate_left_90", "left", config.MOTION.lab_turn_90_sec)
         elif action == "rotate_right_90":
-            threading.Thread(
-                target=self.motors.drive_for_duration,
-                args=("right", config.MOTION.lab_turn_90_sec),
-                name="ManualTurnR90",
-                daemon=True,
-            ).start()
+            self.publish_status_now(last_action="rotate_right_90")
+            _run_and_sync(self.motors.drive_for_duration, "rotate_right_90", "right", config.MOTION.lab_turn_90_sec)
         elif action == "turn_180":
-            threading.Thread(
-                target=self.motors.drive_for_duration,
-                args=("left", config.MOTION.lab_turn_90_sec * 2.0),
-                name="ManualTurn180",
-                daemon=True,
-            ).start()
+            self.publish_status_now(last_action="turn_180")
+            _run_and_sync(self.motors.drive_for_duration, "turn_180", "left", config.MOTION.lab_turn_90_sec * 2.0)
+
+    def _on_config_update(self, _cfg: Dict[str, Any]) -> None:
+        self.publish_status_now(last_action="config_updated")
 
     def _on_syllabus_update(self, syl: Dict[str, Any]) -> None:
         tutor: TutorMode = self.modes[RobotState.TUTOR]  # type: ignore[assignment]
@@ -443,12 +465,14 @@ class ClassroomRobotController:
             self.motors.center_chin()
         except Exception as exc:  # never block enrollment on a servo hiccup
             self.logger.debug("Pre-enroll servo centering skipped: %s", exc)
+        self.publish_status_now(last_action="face_enroll_start")
 
     def _exit_face_enroll_state(self) -> None:
         with self._state_lock:
             if self.state == RobotState.FACE_ENROLL:
                 self.state = RobotState.IDLE
         self.logger.info("Face ID enrollment finished -> IDLE.")
+        self.publish_status_now(last_action="face_enroll_end")
 
     def _on_enroll_request(self, req: Dict[str, Any]) -> None:
         """Handle real-time Tutor Face ID enrollment requests from Firebase."""
@@ -549,13 +573,85 @@ class ClassroomRobotController:
         threading.Thread(target=_do_power, name="SafePowerAction", daemon=True).start()
 
     # -------------------------------------------------------------------------
-    # Telemetry & Shutdown
+    # Real-Time Status Snapshot & Telemetry Loop
     # -------------------------------------------------------------------------
+    def build_status_payload(
+        self,
+        sys_health: Optional[Dict[str, Any]] = None,
+        bat_info: Optional[Dict[str, Any]] = None,
+        ultra_cm: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Build full `/robot/status` snapshot including real-time `/robot/status/controls`."""
+        now_mono = time.monotonic()
+        motor_st = self.motors.get_status()
+        resolved_sys = sys_health if sys_health is not None else self._cached_sys_health
+        resolved_bat = bat_info if bat_info is not None else self._cached_battery
+        resolved_ultra = ultra_cm if ultra_cm is not None else self._cached_ultra_cm
+        scan = self._last_camera_scan
+
+        controls = {
+            "active_mode": self.state.value,
+            "current_location": self.current_location,
+            "drive_direction": motor_st["drive_direction"],
+            "drive_speed_pct": int(round(config.MOTION.default_drive_speed * 100)),
+            "active_drive_speed": motor_st["active_drive_speed"],
+            "left_motor_pwm": motor_st["left_pwm"],
+            "right_motor_pwm": motor_st["right_pwm"],
+            "pan_angle_deg": motor_st["pan_angle_deg"],
+            "chin_angle_deg": motor_st["chin_angle_deg"],
+            "chin_state": motor_st["chin_state"],
+            "is_sweeping": motor_st["is_sweeping"],
+            "estop_active": motor_st["estop_active"],
+            "obstacle_avoidance": config.OBSTACLE.enabled,
+            "path_blocked": bool(scan.get("blocked", False)),
+            "obstacle_reason": str(scan.get("reason", "clear")),
+            "left_clearance": float(scan.get("left_clearance", 1.0)),
+            "center_clearance": float(scan.get("center_clearance", 1.0)),
+            "right_clearance": float(scan.get("right_clearance", 1.0)),
+            "ultrasonic_cm": resolved_ultra,
+            "camera_active": bool(getattr(self.camera, "is_running", True)),
+            "language_mode": config.AUDIO.language_mode,
+            "tamil_voice": config.AUDIO.tamil_voice,
+            "english_voice": config.AUDIO.english_voice,
+            "enable_research": config.AUDIO.enable_research,
+            "last_action": self._last_control_action,
+            "last_action_at": self._last_control_at,
+            "last_announcement": self._last_announcement,
+        }
+        return {
+            "state": self.state.value,
+            "current_location": self.current_location,
+            "uptime_sec": round(now_mono - self._start_time, 1),
+            "motors": motor_st,
+            "controls": controls,
+            "system": resolved_sys,
+            "battery": resolved_bat,
+            "ultrasonic_cm": resolved_ultra,
+            "gemini_mock": self.gemini.mock_mode,
+            "language_mode": config.AUDIO.language_mode,
+            "tamil_voice": config.AUDIO.tamil_voice,
+            "english_voice": config.AUDIO.english_voice,
+            "enable_research": config.AUDIO.enable_research,
+            "obstacle_avoidance": config.OBSTACLE.enabled,
+        }
+
+    def publish_status_now(self, last_action: Optional[str] = None) -> Dict[str, Any]:
+        """Immediately push `/robot/status` (including all live controls) to Firebase RTDB."""
+        if last_action:
+            self._last_control_action = str(last_action)
+            self._last_control_at = datetime.now(timezone.utc).isoformat()
+        payload = self.build_status_payload()
+        self.cloud.upload_status(payload)
+        return payload
+
     def _telemetry_loop(self) -> None:
         while not self._shutdown_event.is_set():
             sys_health = get_system_health()
             bat_info = self.battery.read()
             ultra_cm = self.ultrasonic.read_distance_cm()
+            self._cached_sys_health = sys_health
+            self._cached_battery = bat_info
+            self._cached_ultra_cm = ultra_cm
             now_mono = time.monotonic()
 
             if sys_health.get("overheating") and (now_mono - self._last_overheat_alert_ts) > 120.0:
@@ -578,23 +674,11 @@ class ClassroomRobotController:
                     play_sound=True,
                 )
 
-            status = {
-                "state": self.state.value,
-                "current_location": self.current_location,
-                "uptime_sec": round(now_mono - self._start_time, 1),
-                "motors": self.motors.get_status(),
-                "system": sys_health,
-                "battery": bat_info,
-                "ultrasonic_cm": ultra_cm,
-                "gemini_mock": self.gemini.mock_mode,
-                "language_mode": config.AUDIO.language_mode,
-                "tamil_voice": config.AUDIO.tamil_voice,
-                "english_voice": config.AUDIO.english_voice,
-                "enable_research": config.AUDIO.enable_research,
-                "obstacle_avoidance": config.OBSTACLE.enabled,
-            }
-            self.cloud.upload_status(status)
             self._publish_live_camera_frame(save_snapshot_disk=False)
+            status = self.build_status_payload(
+                sys_health=sys_health, bat_info=bat_info, ultra_cm=ultra_cm
+            )
+            self.cloud.upload_status(status)
             self._shutdown_event.wait(config.TELEMETRY_INTERVAL_SEC)
 
     def run_self_test(self) -> None:
