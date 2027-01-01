@@ -122,10 +122,14 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
     }
 
     GlossyBackground {
+        Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = Color.Transparent,
             snackbarHost = {
-                SnackbarHost(snackbarHostState) { data ->
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.navigationBarsPadding().padding(bottom = 92.dp)
+                ) { data ->
                     Snackbar(
                         snackbarData = data,
                         shape = RoundedCornerShape(16.dp),
@@ -230,58 +234,13 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                         }
                     )
                 }
-            },
-            floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = { vm.triggerMode(RobotMode.EMERGENCY_STOP) },
-                    containerColor = Color(0xFFDC2626),
-                    contentColor = Color.White,
-                    shape = RoundedCornerShape(20.dp),
-                    elevation = FloatingActionButtonDefaults.elevation(
-                        defaultElevation = 10.dp,
-                        pressedElevation = 4.dp,
-                        hoveredElevation = 14.dp
-                    ),
-                    modifier = Modifier
-                        .testTag("estop_fab")
-                        .shadow(14.dp, RoundedCornerShape(20.dp), spotColor = Color(0xFFDC2626).copy(alpha = 0.55f))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(20.dp)),
-                    icon = { Icon(Icons.Default.Warning, contentDescription = "Emergency Stop") },
-                    text = {
-                        Text(
-                            if (uiState.snapshot.status.motors.estopActive) "E-STOPPED" else "E-STOP",
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                )
-            },
-            bottomBar = {
-                val navItems = remember(alertCount) {
-                    AppTab.entries.map { tab ->
-                        FloatingNavItem(
-                            id = tab.name.lowercase(),
-                            label = tab.label,
-                            icon = when (tab) {
-                                AppTab.HOME -> Icons.Default.Home
-                                AppTab.DRIVE -> Icons.Default.PlayArrow
-                                AppTab.CLASSROOM -> Icons.Default.Star
-                                AppTab.LAB -> Icons.Default.Warning
-                                AppTab.SETTINGS -> Icons.Default.Settings
-                            },
-                            badgeCount = if (tab == AppTab.LAB) alertCount else 0
-                        )
-                    }
-                }
-                FloatingBottomNavBar(
-                    items = navItems,
-                    selectedId = selectedTab.name.lowercase(),
-                    onSelect = { id ->
-                        AppTab.entries.firstOrNull { it.name.lowercase() == id }?.let { selectedTab = it }
-                    }
-                )
             }
         ) { padding ->
-            Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .padding(top = padding.calculateTopPadding())
+                    .fillMaxSize()
+            ) {
                 uiState.errorMessage?.let { err ->
                     Surface(color = p.error.copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -369,6 +328,60 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                     }
                 }
             }
+        }
+
+        // True floating E-STOP button overlaying scrolling content
+        ExtendedFloatingActionButton(
+            onClick = { vm.triggerMode(RobotMode.EMERGENCY_STOP) },
+            containerColor = Color(0xFFDC2626),
+            contentColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            elevation = FloatingActionButtonDefaults.elevation(
+                defaultElevation = 10.dp,
+                pressedElevation = 4.dp,
+                hoveredElevation = 14.dp
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 16.dp, bottom = 92.dp)
+                .testTag("estop_fab")
+                .shadow(14.dp, RoundedCornerShape(20.dp), spotColor = Color(0xFFDC2626).copy(alpha = 0.55f))
+                .border(1.5.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(20.dp)),
+            icon = { Icon(Icons.Default.Warning, contentDescription = "Emergency Stop") },
+            text = {
+                Text(
+                    if (uiState.snapshot.status.motors.estopActive) "E-STOPPED" else "E-STOP",
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        )
+
+        // True floating bottom navigation capsule overlaying scrolling content (no peach strip behind it)
+        val navItems = remember(alertCount) {
+            AppTab.entries.map { tab ->
+                FloatingNavItem(
+                    id = tab.name.lowercase(),
+                    label = tab.label,
+                    icon = when (tab) {
+                        AppTab.HOME -> Icons.Default.Home
+                        AppTab.DRIVE -> Icons.Default.PlayArrow
+                        AppTab.CLASSROOM -> Icons.Default.Star
+                        AppTab.LAB -> Icons.Default.Warning
+                        AppTab.SETTINGS -> Icons.Default.Settings
+                    },
+                    badgeCount = if (tab == AppTab.LAB) alertCount else 0
+                )
+            }
+        }
+        FloatingBottomNavBar(
+            items = navItems,
+            selectedId = selectedTab.name.lowercase(),
+            onSelect = { id ->
+                AppTab.entries.firstOrNull { it.name.lowercase() == id }?.let { selectedTab = it }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
         }
     }
 }
