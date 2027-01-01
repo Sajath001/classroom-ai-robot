@@ -39,6 +39,8 @@ data class RobotSnapshot(
     val alerts: List<ProctorAlert> = emptyList(),
     val notifications: List<RobotNotification> = emptyList(),
     val managedUsers: List<ManagedUser> = emptyList(),
+    val servoPresets: List<ServoPreset> = emptyList(),
+    val timetable: List<TimetableSlot> = emptyList(),
     val logs: List<LogEntry> = emptyList()
 )
 
@@ -94,6 +96,8 @@ class RobotRepository(
         val circuitJson = robotJson?.optJSONObject("circuit_debug")
         val alertJson = robotJson?.optJSONObject("alerts")
         val notifJson = robotJson?.optJSONObject("notifications")
+        val servoPresetsJson = robotJson?.optJSONObject("servo_presets")
+        val timetableJson = robotJson?.optJSONObject("timetable")
         val logsJson = robotJson?.optJSONObject("logs")
 
         return RobotSnapshot(
@@ -117,6 +121,8 @@ class RobotRepository(
             alerts = parseAlerts(alertJson),
             notifications = parseNotifications(notifJson),
             managedUsers = parseManagedUsers(usersJson),
+            servoPresets = parseServoPresets(servoPresetsJson),
+            timetable = parseTimetable(timetableJson),
             logs = parseLogs(logsJson)
         )
     }
@@ -358,7 +364,90 @@ class RobotRepository(
         if (role != UserRole.ADMIN) {
             return@withContext Result.failure(SecurityException("Only Admin can create Staff accounts."))
         }
-        authClient.createStaffAccount(conn.authToken, conn.firebaseUrl, email, password, name, department).map { Unit }
+        authClient.createStaffAccount(conn.authToken, conn.firebaseUrl, email, password, name, department).onSuccess { createdUid ->
+            // Mirror readable name entry in /staff_directory (keeps /users/<uid> secure for Firebase Auth)
+            val safeKey = "${name.trim()}_staff".replace(Regex("[^A-Za-z0-9_-]"), "_").take(50)
+            val mirror = JSONObject().apply {
+                put("uid", createdUid)
+                put("name", name.trim())
+                put("role", "staff")
+                put("email", email.trim())
+                put("department", department.trim())
+                put("active", true)
+            }
+            runCatching { httpRequest(conn, "PUT", "staff_directory/$safeKey", mirror) }
+        }.map { Unit }
+    }
+
+    suspend fun saveServoPreset(
+        conn: ConnectionConfig,
+        preset: ServoPreset
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanId = preset.id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(40).ifBlank { "PRESET_${System.currentTimeMillis()}" }
+        val payload = JSONObject().apply {
+            put("id", cleanId)
+            put("name", preset.name.trim().take(40))
+            put("pan_deg", InputValidator.clampPanAngle(preset.panDeg).toDouble())
+            put("chin_deg", InputValidator.clampChinAngle(preset.chinDeg).toDouble())
+        }
+        runCatching { httpRequest(conn, "PUT", "robot/servo_presets/$cleanId", payload) }
+    }
+
+    suspend fun deleteServoPreset(conn: ConnectionConfig, presetId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching { httpRequest(conn, "DELETE", "robot/servo_presets/$presetId", JSONObject()) }
+        }
+
+    suspend fun saveTimetableSlot(
+        conn: ConnectionConfig,
+        slot: TimetableSlot
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanId = slot.id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(40).ifBlank { "SLOT_${System.currentTimeMillis()}" }
+        val payload = JSONObject().apply {
+            put("id", cleanId)
+            put("day", slot.dayOfWeek.trim().take(16))
+            put("time", slot.startTime.trim().take(16))
+            put("location", InputValidator.sanitizeLocation(slot.location))
+            put("subject", slot.subject.trim().take(80))
+            put("mode", slot.mode.wireValue)
+            put("enabled", slot.enabled)
+        }
+        runCatching { httpRequest(conn, "PUT", "robot/timetable/$cleanId", payload) }
+    }
+
+    suspend fun deleteTimetableSlot(conn: ConnectionConfig, slotId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching { httpRequest(conn, "DELETE", "robot/timetable/$slotId", JSONObject()) }
+        }
+
+    suspend fun syncStaffDirectoryMirror(
+        conn: ConnectionConfig,
+        role: UserRole,
+        users: List<ManagedUser>
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (role != UserRole.ADMIN) {
+            return@withContext Result.failure(SecurityException("Only Admin can sync staff directory."))
+        }
+        val root = JSONObject()
+        users.forEach { u ->
+            val safeKey = "${u.name.ifBlank { u.email.substringBefore("@") }}_${u.role}"
+                .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                .trim('_')
+                .take(50)
+                .ifBlank { u.uid.take(24) }
+            root.put(
+                safeKey,
+                JSONObject().apply {
+                    put("uid", u.uid)
+                    put("name", u.name)
+                    put("role", u.role)
+                    put("email", u.email)
+                    put("department", u.department)
+                    put("active", u.active)
+                }
+            )
+        }
+        runCatching { httpRequest(conn, "PUT", "staff_directory", root) }
     }
 
     suspend fun setUserActive(
@@ -985,6 +1074,35 @@ class RobotRepository(
                 timestamp = obj.optString("timestamp", "")
             )
         }.sortedByDescending { it.timestamp }.toList()
+    }
+
+    private fun parseServoPresets(json: JSONObject?): List<ServoPreset> {
+        if (json == null) return emptyList()
+        return json.keys().asSequence().mapNotNull { key ->
+            val obj = json.optJSONObject(key) ?: return@mapNotNull null
+            ServoPreset(
+                id = obj.optString("id", key),
+                name = obj.optString("name", key),
+                panDeg = obj.optDouble("pan_deg", 0.0).toFloat(),
+                chinDeg = obj.optDouble("chin_deg", 0.0).toFloat()
+            )
+        }.sortedBy { it.name.lowercase() }.toList()
+    }
+
+    private fun parseTimetable(json: JSONObject?): List<TimetableSlot> {
+        if (json == null) return emptyList()
+        return json.keys().asSequence().mapNotNull { key ->
+            val obj = json.optJSONObject(key) ?: return@mapNotNull null
+            TimetableSlot(
+                id = obj.optString("id", key),
+                dayOfWeek = obj.optString("day", "Mon"),
+                startTime = obj.optString("time", "09:00"),
+                location = obj.optString("location", "1st Year"),
+                subject = obj.optString("subject", ""),
+                mode = RobotMode.entries.firstOrNull { it.wireValue.equals(obj.optString("mode", "TUTOR"), ignoreCase = true) } ?: RobotMode.TUTOR,
+                enabled = obj.optBoolean("enabled", true)
+            )
+        }.sortedWith(compareBy({ it.dayOfWeek }, { it.startTime })).toList()
     }
 
     private fun parseLogs(json: JSONObject?): List<LogEntry> {

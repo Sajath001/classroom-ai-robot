@@ -1,5 +1,8 @@
 package com.classroomrobot.app.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,11 +15,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.classroomrobot.app.model.*
 import com.classroomrobot.app.ui.components.*
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
@@ -36,7 +41,10 @@ fun ControlHomeScreen(
     onBookClass: (className: String, subject: String, timeSlot: String, mode: RobotMode) -> Unit,
     onStartBooking: (ClassBooking) -> Unit,
     onCompleteBooking: (ClassBooking) -> Unit,
-    onCancelBooking: (ClassBooking) -> Unit
+    onCancelBooking: (ClassBooking) -> Unit,
+    onSaveTimetable: (day: String, time: String, location: String, subject: String, mode: RobotMode) -> Unit = { _, _, _, _, _ -> },
+    onDeleteTimetable: (String) -> Unit = {},
+    onRefresh: () -> Unit = {}
 ) {
     val p = LocalRobotPalette.current
     val status = uiState.snapshot.status
@@ -552,7 +560,176 @@ fun ControlHomeScreen(
             )
         }
 
-        item { Spacer(modifier = Modifier.height(80.dp)) }
+        // Virtual Corridor Map
+        item {
+            SectionHeader(
+                title = "Campus Corridor Map",
+                subtitle = "Live Pocket position & obstacle clearances"
+            )
+            GlossyCard(accentColor = p.accent, contentPadding = 14.dp) {
+                val rooms = listOf("1st Year", "2nd Year", "3rd Year", "Electronics Lab")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    rooms.forEach { room ->
+                        val here = status.currentLocation.equals(room, ignoreCase = true)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (here) p.accent.copy(alpha = 0.16f) else p.progressTrack.copy(alpha = 0.45f))
+                                .border(
+                                    width = if (here) 1.5.dp else 1.dp,
+                                    color = if (here) p.accent else p.borderSubtle,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onSelectLocation(room) }
+                                .padding(vertical = 10.dp, horizontal = 4.dp)
+                        ) {
+                            Text(
+                                text = if (here) "ROBOT" else "ROOM",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (here) p.accent else p.textMuted
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = room.replace("Electronics ", ""),
+                                fontSize = 11.sp,
+                                fontWeight = if (here) FontWeight.Bold else FontWeight.Medium,
+                                color = p.textPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                ) {
+                    Text(
+                        "Obstacles: L ${(uiState.snapshot.liveCamera.leftClearance * 100).toInt()}% • C ${(uiState.snapshot.liveCamera.centerClearance * 100).toInt()}% • R ${(uiState.snapshot.liveCamera.rightClearance * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = p.textMuted
+                    )
+                    TextButton(onClick = onRefresh, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                        Text("Sync Now", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = p.accent)
+                    }
+                }
+            }
+        }
+
+        // Monthly Analytics Chart
+        item {
+            SectionHeader(
+                title = "Monthly Analytics",
+                subtitle = "Attendance trend & active class activity"
+            )
+            GlossyCard(accentColor = p.success, contentPadding = 14.dp) {
+                val summary = uiState.snapshot.monthlySummary
+                val avgPct = if (summary.students.isEmpty()) 0f else summary.students.map { it.attendancePct.toFloat() }.average().toFloat()
+                Text(
+                    "Class Average Attendance: ${avgPct.toInt()}% (${summary.students.size} students tracked)",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = p.textPrimary
+                )
+                LinearProgressIndicator(
+                    progress = { (avgPct / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(6.dp)),
+                    color = p.success,
+                    trackColor = p.progressTrack
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Bookings: ${bookings.size}", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                    Text("Assignments: ${assignments.size}", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                    Text("Q&A Logs: ${uiState.snapshot.qaHistory.size}", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                }
+            }
+        }
+
+        // Weekly Timetable Auto-Schedule
+        item {
+            var ttDay by remember { mutableStateOf("Mon") }
+            var ttTime by remember { mutableStateOf("09:30") }
+            var ttRoom by remember { mutableStateOf(status.currentLocation.ifBlank { "1st Year" }) }
+            var ttSubject by remember { mutableStateOf("") }
+
+            SectionHeader(
+                title = "Weekly Timetable Auto-Schedule",
+                subtitle = "Auto-assign recurring classes to Pocket"
+            )
+            GlossyCard(accentColor = p.accentDeep, contentPadding = 14.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("Mon", "Tue", "Wed", "Thu", "Fri").forEach { d ->
+                        FilterChip(
+                            selected = ttDay == d,
+                            onClick = { ttDay = d },
+                            label = { Text(d, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = ttTime,
+                        onValueChange = { ttTime = it },
+                        label = { Text("Time") },
+                        singleLine = true,
+                        modifier = Modifier.weight(0.9f)
+                    )
+                    OutlinedTextField(
+                        value = ttSubject,
+                        onValueChange = { ttSubject = it },
+                        label = { Text("Subject") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1.4f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = ttRoom,
+                        onValueChange = { ttRoom = it },
+                        label = { Text("Class / Lab") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (ttSubject.isNotBlank()) {
+                                onSaveTimetable(ttDay, ttTime, ttRoom, ttSubject, RobotMode.TUTOR)
+                                ttSubject = ""
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.align(Alignment.CenterVertically).height(52.dp)
+                    ) { Text("Add Slot") }
+                }
+
+                uiState.snapshot.timetable.forEach { slot ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(p.progressTrack.copy(alpha = 0.35f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${slot.dayOfWeek} ${slot.startTime} • ${slot.subject}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.textPrimary)
+                            Text("${slot.location} • ${slot.mode.title}", fontSize = 11.sp, color = p.textMuted)
+                        }
+                        TextButton(onClick = { onDeleteTimetable(slot.id) }) {
+                            Text("Remove", color = p.error, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(100.dp)) }
     }
 }
 

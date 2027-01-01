@@ -385,3 +385,34 @@ data class LogEntry(
     val message: String,
     val timestamp: String
 )
+
+data class ServoPreset(
+    val id: String,
+    val name: String,
+    val panDeg: Float,
+    val chinDeg: Float
+)
+
+data class TimetableSlot(
+    val id: String,
+    val dayOfWeek: String,
+    val startTime: String,
+    val location: String,
+    val subject: String,
+    val mode: RobotMode = RobotMode.TUTOR,
+    val enabled: Boolean = true
+)
+
+data class QuizQuestion(
+    val question: String,
+    val options: List<String> = emptyList(),
+    val correctIndex: Int = 0,
+    val explanation: String = ""
+)
+
+data class OfflinePendingItem(
+    val id: String,
+    val kind: String, // "booking" | "assignment" | "lesson_day_done"
+    val jsonPayload: String,
+    val createdAtMs: Long
+)

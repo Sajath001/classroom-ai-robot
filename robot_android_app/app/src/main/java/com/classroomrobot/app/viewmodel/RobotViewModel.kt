@@ -5,11 +5,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.classroomrobot.app.data.ConnectionConfig
 import com.classroomrobot.app.data.DEFAULT_FIREBASE_URL
+import com.classroomrobot.app.data.GeminiApiClient
 import com.classroomrobot.app.data.RobotRepository
 import com.classroomrobot.app.data.RobotSnapshot
 import com.classroomrobot.app.model.*
 import com.classroomrobot.app.security.InputValidator
 import com.classroomrobot.app.security.SecureSessionStore
+import com.classroomrobot.app.util.ParsedVoiceCommand
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,10 +45,16 @@ data class RobotUiState(
     val liveCameraTick: Int = 0,
     val firebaseConnected: Boolean = false,
     val lastSyncTime: String = "",
+    val lastSyncEpochMs: Long = 0L,
     val toastMessage: String? = null,
     val errorMessage: String? = null,
     val lastNotificationIdSeen: String? = null,
-    val unreadNotificationBanner: RobotNotification? = null
+    val unreadNotificationBanner: RobotNotification? = null,
+    val safetyAlertTitle: String? = null,
+    val safetyAlertMessage: String? = null,
+    val quizQuestions: List<QuizQuestion> = emptyList(),
+    val quizTopic: String = "",
+    val isGeneratingQuiz: Boolean = false
 )
 
 class RobotViewModel(application: Application) : AndroidViewModel(application) {
@@ -66,6 +74,8 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingPanAngle: Float? = null
     private var pendingChinAngle: Float? = null
     private var hasLoadedRemoteConfig: Boolean = false
+    private var lastSafetyAlertKey: String? = null
+    private val geminiClient = GeminiApiClient()
 
     init {
         initializeSessionWithSplash()
@@ -294,9 +304,36 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
                         },
                         firebaseConnected = snap.firebaseSynced,
                         lastSyncTime = Instant.now().toString().substringAfter("T").take(8),
+                        lastSyncEpochMs = System.currentTimeMillis(),
                         errorMessage = null,
                         lastNotificationIdSeen = newestNotif?.id ?: prevId,
                         unreadNotificationBanner = banner,
+                        safetyAlertTitle = run {
+                            val temp = snap.status.system.cpuTempC
+                            val batt = snap.status.battery.batteryPct ?: 100.0
+                            val key = when {
+                                temp >= 75.0 -> "high_temp_${temp.toInt()}"
+                                batt in 1.0..20.0 -> "low_batt_${batt.toInt()}"
+                                else -> null
+                            }
+                            if (key != null && key != lastSafetyAlertKey) {
+                                lastSafetyAlertKey = key
+                                if (temp >= 75.0) "High Pi 5 Temperature" else "Low Robot Battery"
+                            } else {
+                                it.safetyAlertTitle
+                            }
+                        },
+                        safetyAlertMessage = run {
+                            val temp = snap.status.system.cpuTempC
+                            val batt = snap.status.battery.batteryPct ?: 100.0
+                            when {
+                                temp >= 75.0 && lastSafetyAlertKey == "high_temp_${temp.toInt()}" && it.safetyAlertTitle == null ->
+                                    "Raspberry Pi 5 CPU temperature reached ${"%.1f".format(temp)}°C. Check cooling vents or pause heavy modes."
+                                batt in 1.0..20.0 && lastSafetyAlertKey == "low_batt_${batt.toInt()}" && it.safetyAlertTitle == null ->
+                                    "12V robot battery is at ${batt.toInt()}%. Please plug in the charger soon."
+                                else -> it.safetyAlertMessage
+                            }
+                        },
                         liveCameraTick = if (it.liveCameraEnabled) it.liveCameraTick + 1 else it.liveCameraTick
                     )
                 }
@@ -948,5 +985,122 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
             sb.append("${s.studentId},\"${s.name}\",\"${s.classYear}\",${s.daysPresent},${s.daysAbsent},${s.totalDays},${s.attendancePct},${s.lowAttendance}\n")
         }
         return sb.toString()
+    }
+
+    fun dismissSafetyAlert() {
+        _uiState.update { it.copy(safetyAlertTitle = null, safetyAlertMessage = null) }
+    }
+
+    fun saveServoPreset(name: String, panDeg: Float, chinDeg: Float) {
+        if (name.isBlank()) return
+        val preset = ServoPreset(
+            id = "PRESET_${System.currentTimeMillis()}",
+            name = name.trim(),
+            panDeg = panDeg,
+            chinDeg = chinDeg
+        )
+        viewModelScope.launch {
+            repository.saveServoPreset(_uiState.value.connection, preset)
+                .onSuccess {
+                    _uiState.update { it.copy(toastMessage = "Saved preset '${preset.name}'") }
+                    refreshNow()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(toastMessage = err.message ?: "Could not save preset") }
+                }
+        }
+    }
+
+    fun deleteServoPreset(presetId: String) {
+        viewModelScope.launch {
+            repository.deleteServoPreset(_uiState.value.connection, presetId)
+                .onSuccess { refreshNow() }
+        }
+    }
+
+    fun applyServoPreset(preset: ServoPreset) {
+        setPanAngle(preset.panDeg, commit = true)
+        setChinAngle(preset.chinDeg, commit = true)
+        _uiState.update { it.copy(toastMessage = "Aiming: ${preset.name}") }
+    }
+
+    fun saveTimetableSlot(day: String, time: String, location: String, subject: String, mode: RobotMode) {
+        if (subject.isBlank()) return
+        val slot = TimetableSlot(
+            id = "TT_${System.currentTimeMillis()}",
+            dayOfWeek = day,
+            startTime = time,
+            location = location,
+            subject = subject.trim(),
+            mode = mode,
+            enabled = true
+        )
+        viewModelScope.launch {
+            repository.saveTimetableSlot(_uiState.value.connection, slot)
+                .onSuccess {
+                    _uiState.update { it.copy(toastMessage = "Scheduled: $day $time • $subject") }
+                    refreshNow()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(toastMessage = err.message ?: "Could not save schedule") }
+                }
+        }
+    }
+
+    fun deleteTimetableSlot(slotId: String) {
+        viewModelScope.launch {
+            repository.deleteTimetableSlot(_uiState.value.connection, slotId)
+                .onSuccess { refreshNow() }
+        }
+    }
+
+    fun generateQuizForDay(day: LessonDay, language: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingQuiz = true, quizTopic = day.topic) }
+            geminiClient.generateQuizFromTopic(day.topic, day.keyPoints, language)
+                .onSuccess { questions ->
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingQuiz = false,
+                            quizQuestions = questions,
+                            toastMessage = "Generated ${questions.size} quiz questions!"
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingQuiz = false,
+                            toastMessage = err.message ?: "Quiz generation failed"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun clearQuiz() {
+        _uiState.update { it.copy(quizQuestions = emptyList(), quizTopic = "") }
+    }
+
+    fun syncStaffDirectoryNow() {
+        viewModelScope.launch {
+            repository.syncStaffDirectoryMirror(
+                _uiState.value.connection,
+                _uiState.value.userRole,
+                _uiState.value.snapshot.managedUsers
+            ).onSuccess {
+                _uiState.update { it.copy(toastMessage = "Synced readable /staff_directory in Firebase") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(toastMessage = err.message ?: "Directory sync failed") }
+            }
+        }
+    }
+
+    fun executeVoiceCommand(cmd: ParsedVoiceCommand) {
+        cmd.location?.let { setClassroomLocation(it) }
+        cmd.mode?.let { triggerMode(it) }
+        cmd.panDeg?.let { setPanAngle(it, commit = true) }
+        cmd.manualAction?.let { sendQuickAction(it) }
+        _uiState.update { it.copy(toastMessage = "Voice: ${cmd.label}") }
     }
 }

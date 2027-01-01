@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,10 +27,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.classroomrobot.app.model.EnrolledStudent
+import com.classroomrobot.app.model.LessonDay
 import com.classroomrobot.app.model.LessonPlan
 import com.classroomrobot.app.model.StudentProfile
 import com.classroomrobot.app.ui.components.*
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
+import com.classroomrobot.app.util.AppTtsSpeaker
+import com.classroomrobot.app.util.ShareSummaryHelper
 import com.classroomrobot.app.viewmodel.RobotUiState
 
 @Composable
@@ -43,6 +47,8 @@ fun ClassroomHubScreen(
     onUploadSyllabus: (String, String) -> Unit,
     onSetNextLessonDay: (Int) -> Unit = {},
     onToggleLessonDayDone: (Int) -> Unit = {},
+    onGenerateQuiz: (LessonDay, String) -> Unit = { _, _ -> },
+    onClearQuiz: () -> Unit = {},
     onDateChange: (String) -> Unit,
     onAskQuestion: (String) -> Unit,
     onBuildDailyCsv: () -> String,
@@ -94,10 +100,13 @@ fun ClassroomHubScreen(
             )
             2 -> AttendanceSubScreen(uiState, onDateChange, onBuildDailyCsv, onBuildMonthlyCsv)
             3 -> SyllabusSubScreen(
+                uiState = uiState,
                 lessonPlan = uiState.snapshot.lessonPlan,
                 onUploadSyllabus = onUploadSyllabus,
                 onSetNextLessonDay = onSetNextLessonDay,
-                onToggleLessonDayDone = onToggleLessonDayDone
+                onToggleLessonDayDone = onToggleLessonDayDone,
+                onGenerateQuiz = onGenerateQuiz,
+                onClearQuiz = onClearQuiz
             )
             else -> QaHistorySubScreen(uiState, onAskQuestion)
         }
@@ -167,14 +176,28 @@ private fun StudentsDirectorySubScreen(
     var deptInput by remember { mutableStateOf(uiState.currentUser?.department?.ifBlank { "ECE" } ?: "ECE") }
     var selectedYear by remember { mutableStateOf(uiState.snapshot.status.currentLocation.ifBlank { "1st Year" }) }
     var classFilter by remember { mutableStateOf("All") }
+    var enrollFilter by remember { mutableStateOf("All") }
+    var searchQuery by remember { mutableStateOf("") }
     val years = listOf("1st Year", "2nd Year", "3rd Year")
 
     val allRows = remember(uiState.snapshot.studentRegistry, uiState.snapshot.enrolledStudents) {
         buildCombinedStudentRoster(uiState.snapshot.studentRegistry, uiState.snapshot.enrolledStudents)
     }
-    val filteredRows = remember(allRows, classFilter) {
-        if (classFilter == "All") allRows
-        else allRows.filter { it.classYear.equals(classFilter, ignoreCase = true) }
+    val filteredRows = remember(allRows, classFilter, enrollFilter, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        allRows.filter { row ->
+            val matchClass = classFilter == "All" || row.classYear.equals(classFilter, ignoreCase = true)
+            val matchEnroll = when (enrollFilter) {
+                "Enrolled" -> row.enrolled != null
+                "Not Enrolled" -> row.enrolled == null
+                else -> true
+            }
+            val matchQuery = q.isBlank() ||
+                row.name.lowercase().contains(q) ||
+                row.id.lowercase().contains(q) ||
+                row.rollNo.lowercase().contains(q)
+            matchClass && matchEnroll && matchQuery
+        }
     }
     val notEnrolledCount = allRows.count { it.enrolled == null }
 
@@ -263,6 +286,15 @@ private fun StudentsDirectorySubScreen(
                 title = "Student Directory (${filteredRows.size})",
                 subtitle = "$notEnrolledCount waiting for Face ID enrollment"
             )
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Search name, ID, or roll no") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
@@ -272,6 +304,18 @@ private fun StudentsDirectorySubScreen(
                         selected = classFilter == filter,
                         onClick = { classFilter = filter },
                         label = { Text(filter, maxLines = 1) }
+                    )
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            ) {
+                listOf("All", "Enrolled", "Not Enrolled").forEach { ef ->
+                    FilterChip(
+                        selected = enrollFilter == ef,
+                        onClick = { enrollFilter = ef },
+                        label = { Text(ef, maxLines = 1) }
                     )
                 }
             }
@@ -799,22 +843,36 @@ private fun AttendanceSubScreen(
                     }
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        val csv = onBuildMonthlyCsv()
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/csv"
-                            putExtra(Intent.EXTRA_SUBJECT, "Monthly_Attendance_Summary.csv")
-                            putExtra(Intent.EXTRA_TEXT, csv)
-                        }
-                        context.startActivity(Intent.createChooser(intent, "Export Monthly CSV"))
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Share, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Export Full Monthly Summary CSV")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            val csv = onBuildMonthlyCsv()
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/csv"
+                                putExtra(Intent.EXTRA_SUBJECT, "Monthly_Attendance_Summary.csv")
+                                putExtra(Intent.EXTRA_TEXT, csv)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Export Monthly CSV"))
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Share, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("CSV", maxLines = 1)
+                    }
+                    Button(
+                        onClick = {
+                            val msg = ShareSummaryHelper.buildAttendanceShareText(uiState.snapshot.attendance)
+                            ShareSummaryHelper.shareText(context, "Share Absentee Summary", msg)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1.3f)
+                    ) {
+                        Icon(Icons.Default.Share, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("WhatsApp / SMS", maxLines = 1)
+                    }
                 }
             }
         }
@@ -934,15 +992,19 @@ private fun AttendanceSubScreen(
 
 @Composable
 private fun SyllabusSubScreen(
+    uiState: RobotUiState,
     lessonPlan: LessonPlan,
     onUploadSyllabus: (String, String) -> Unit,
     onSetNextLessonDay: (Int) -> Unit,
-    onToggleLessonDayDone: (Int) -> Unit
+    onToggleLessonDayDone: (Int) -> Unit,
+    onGenerateQuiz: (LessonDay, String) -> Unit,
+    onClearQuiz: () -> Unit
 ) {
     val p = LocalRobotPalette.current
     val context = LocalContext.current
     var title by remember { mutableStateOf("EE301_Robotics") }
     var content by remember { mutableStateOf("") }
+    var expandedDay by remember { mutableIntStateOf(-1) }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -1064,6 +1126,7 @@ private fun SyllabusSubScreen(
                     else -> "PENDING"
                 }
 
+                val isExpanded = expandedDay == day.day || (expandedDay == -1 && isNext)
                 GlossyCard(
                     accentColor = accent,
                     cornerRadius = 16.dp,
@@ -1071,12 +1134,14 @@ private fun SyllabusSubScreen(
                     modifier = Modifier.testTag("lesson_day_card_${day.day}")
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandedDay = if (isExpanded) -2 else day.day },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Day ${day.day}: ${day.topic}",
+                            text = "${if (isExpanded) "▾" else "▸"} Day ${day.day}: ${day.topic}",
                             fontWeight = FontWeight.Bold,
                             color = p.textPrimary,
                             modifier = Modifier.weight(1f)
@@ -1085,53 +1150,93 @@ private fun SyllabusSubScreen(
                         StatusPill(badgeLabel, accent, showDot = isNext)
                     }
 
-                    if (day.keyPoints.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            day.keyPoints.forEach { pt ->
+                    if (isExpanded) {
+                        if (day.keyPoints.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                day.keyPoints.forEach { pt ->
+                                    Text(
+                                        text = "• $pt",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = p.textPrimary
+                                    )
+                                }
+                            }
+                        }
+
+                        if (day.quizQuestion.isNotBlank()) {
+                            Surface(
+                                color = p.accentSoft.copy(alpha = if (p.isDark) 0.25f else 0.45f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Text(
-                                    text = "• $pt",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = p.textPrimary
+                                    text = "Quiz: ${day.quizQuestion}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.accentDeep,
+                                    modifier = Modifier.padding(10.dp)
                                 )
                             }
                         }
-                    }
 
-                    if (day.quizQuestion.isNotBlank()) {
-                        Surface(
-                            color = p.accentSoft.copy(alpha = if (p.isDark) 0.25f else 0.45f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Quiz: ${day.quizQuestion}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = p.accentDeep,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!isNext && !day.completed) {
-                            Button(
-                                onClick = { onSetNextLessonDay(idx) },
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            if (!isNext && !day.completed) {
+                                Button(
+                                    onClick = { onSetNextLessonDay(idx) },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) { Text("Set Next Day") }
+                            }
+                            OutlinedButton(
+                                onClick = { onToggleLessonDayDone(idx) },
                                 shape = RoundedCornerShape(10.dp)
-                            ) { Text("Set Next Day") }
-                        }
-                        OutlinedButton(
-                            onClick = { onToggleLessonDayDone(idx) },
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text(if (day.completed) "Mark Pending" else "Mark Done")
+                            ) {
+                                Text(if (day.completed) "Mark Pending" else "Mark Done")
+                            }
+                            OutlinedButton(
+                                onClick = { onGenerateQuiz(day, uiState.config.languageMode) },
+                                shape = RoundedCornerShape(10.dp),
+                                enabled = !uiState.isGeneratingQuiz
+                            ) {
+                                Text(if (uiState.isGeneratingQuiz) "Generating..." else "5-Q Quiz")
+                            }
                         }
                     }
                 }
             }
         }
 
-        item { Spacer(modifier = Modifier.height(80.dp)) }
+        if (uiState.quizQuestions.isNotEmpty()) {
+            item {
+                GlossyCard(accentColor = p.success, contentPadding = 14.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Quiz: ${uiState.quizTopic}", fontWeight = FontWeight.ExtraBold, color = p.textPrimary, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onClearQuiz) { Text("Close") }
+                    }
+                    uiState.quizQuestions.forEachIndexed { qi, qq ->
+                        Text("${qi + 1}. ${qq.question}", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                        qq.options.forEachIndexed { oi, opt ->
+                            val isAns = oi == qq.correctIndex
+                            Text(
+                                text = "   ${if (isAns) "✓" else "•"} $opt",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isAns) p.success else p.textMuted,
+                                fontWeight = if (isAns) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                        if (qq.explanation.isNotBlank()) {
+                            Text("   Note: ${qq.explanation}", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                        }
+                        HorizontalDivider(color = p.divider)
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(100.dp)) }
     }
 }
 
@@ -1141,6 +1246,11 @@ private fun QaHistorySubScreen(
     onAskQuestion: (String) -> Unit
 ) {
     val p = LocalRobotPalette.current
+    val context = LocalContext.current
+    val tts = remember(context) { AppTtsSpeaker(context) }
+    DisposableEffect(Unit) {
+        onDispose { tts.shutdown() }
+    }
     var question by remember { mutableStateOf("") }
 
     LazyColumn(
@@ -1189,10 +1299,22 @@ private fun QaHistorySubScreen(
 
         items(uiState.snapshot.qaHistory) { qa ->
             GlossyCard(accentColor = if (qa.replyLang == "ta") p.accentDeep else p.accent) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusPill(if (qa.replyLang == "ta") "தமிழ்" else "EN", p.accent)
-                    if (qa.researched) StatusPill("Researched", p.success)
-                    if (qa.topic.isNotBlank()) StatusPill(qa.topic.take(22), p.warning)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StatusPill(if (qa.replyLang == "ta") "தமிழ்" else "EN", p.accent)
+                        if (qa.researched) StatusPill("Researched", p.success)
+                        if (qa.topic.isNotBlank()) StatusPill(qa.topic.take(18), p.warning)
+                    }
+                    TextButton(
+                        onClick = { tts.speak(qa.answer, qa.replyLang) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text("Speak", fontWeight = FontWeight.Bold, color = p.accent)
+                    }
                 }
                 Text("Q: ${qa.question}", fontWeight = FontWeight.Bold, color = p.textPrimary)
                 Text("A: ${qa.answer}", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)

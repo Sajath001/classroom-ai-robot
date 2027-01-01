@@ -3,6 +3,7 @@ package com.classroomrobot.app.data
 import com.classroomrobot.app.BuildConfig
 import com.classroomrobot.app.model.LessonDay
 import com.classroomrobot.app.model.LessonPlan
+import com.classroomrobot.app.model.QuizQuestion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -121,6 +122,97 @@ class GeminiApiClient(
                     detectedLang = detectedLang,
                     replyLang = finalReplyLang
                 )
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    suspend fun generateQuizFromTopic(
+        topic: String,
+        keyPoints: List<String>,
+        language: String = "en"
+    ): Result<List<QuizQuestion>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanTopic = topic.trim().take(160)
+            require(cleanTopic.isNotBlank()) { "Select a lesson day first." }
+            check(isConfigured) { "Gemini API key is not configured in local.properties." }
+
+            val langNote = if (language.lowercase().startsWith("ta")) {
+                "Write questions, options, and explanations in clear Tamil (தமிழ்) script with simple English technical terms where helpful."
+            } else {
+                "Write questions, options, and explanations in clear Indian English."
+            }
+            val pts = keyPoints.take(6).joinToString("; ")
+            val prompt = """
+                Create exactly 5 multiple-choice quiz questions for students about: "$cleanTopic".
+                Key points: $pts
+                $langNote
+                Return ONLY a valid JSON array (no markdown fences) where each item has:
+                {"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"..."}
+            """.trimIndent()
+
+            val payload = JSONObject().apply {
+                put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", prompt))
+                        )
+                    )
+                )
+                put("generationConfig", JSONObject().put("temperature", 0.4))
+            }
+
+            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 12_000
+                readTimeout = 25_000
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+            try {
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
+                val code = conn.responseCode
+                val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) throw IllegalStateException("Gemini HTTP $code")
+
+                val rawText = JSONObject(body).optJSONArray("candidates")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("content")
+                    ?.optJSONArray("parts")
+                    ?.optJSONObject(0)
+                    ?.optString("text", "")
+                    .orEmpty()
+                    .replace("```json", "")
+                    .replace("```", "")
+                    .trim()
+
+                val start = rawText.indexOf('[')
+                val end = rawText.lastIndexOf(']')
+                check(start >= 0 && end > start) { "Could not parse quiz JSON from Gemini." }
+                val arr = JSONArray(rawText.substring(start, end + 1))
+                val out = mutableListOf<QuizQuestion>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val optsArr = o.optJSONArray("options") ?: JSONArray()
+                    val opts = (0 until optsArr.length()).map { optsArr.optString(it) }
+                    if (o.optString("question").isNotBlank() && opts.size >= 2) {
+                        out.add(
+                            QuizQuestion(
+                                question = o.optString("question"),
+                                options = opts,
+                                correctIndex = o.optInt("correctIndex", 0).coerceIn(0, opts.lastIndex),
+                                explanation = o.optString("explanation", "")
+                            )
+                        )
+                    }
+                }
+                check(out.isNotEmpty()) { "No quiz questions generated." }
+                out
             } finally {
                 conn.disconnect()
             }

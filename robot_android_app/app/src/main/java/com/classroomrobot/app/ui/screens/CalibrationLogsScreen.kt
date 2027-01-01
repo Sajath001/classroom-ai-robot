@@ -34,6 +34,7 @@ fun CalibrationLogsScreen(
     onPowerAction: (String) -> Unit,
     onCreateStaff: (email: String, password: String, name: String, department: String) -> Unit,
     onToggleUserActive: (ManagedUser) -> Unit,
+    onSyncStaffDirectory: () -> Unit = {},
     onSelectTheme: (ThemeMode) -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -249,6 +250,13 @@ fun CalibrationLogsScreen(
                         },
                         modifier = Modifier.fillMaxWidth().testTag("create_staff_btn")
                     )
+                    OutlinedButton(
+                        onClick = onSyncStaffDirectory,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Sync Readable /staff_directory in Firebase")
+                    }
 
                     if (uiState.snapshot.managedUsers.isNotEmpty()) {
                         HorizontalDivider(color = p.divider)

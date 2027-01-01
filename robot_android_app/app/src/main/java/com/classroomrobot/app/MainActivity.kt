@@ -1,10 +1,15 @@
 package com.classroomrobot.app
 
+import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
@@ -24,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +46,7 @@ import com.classroomrobot.app.ui.components.GlossyBackground
 import com.classroomrobot.app.ui.screens.*
 import com.classroomrobot.app.ui.theme.ClassroomRobotTheme
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
+import com.classroomrobot.app.util.VoiceCommandParser
 import com.classroomrobot.app.viewmodel.RobotViewModel
 
 class MainActivity : ComponentActivity() {
@@ -86,6 +94,28 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
     val alertCount = uiState.snapshot.notifications.size + uiState.snapshot.alerts.size
+    val haptics = LocalHapticFeedback.current
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            val parsed = VoiceCommandParser.parse(spoken)
+            if (parsed != null) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                vm.executeVoiceCommand(parsed)
+            } else if (spoken.isNotBlank()) {
+                vm.speakAnnouncement(spoken)
+            }
+        }
+    }
+    val launchVoice: () -> Unit = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak Tamil or English command...")
+        }
+        runCatching { voiceLauncher.launch(intent) }
+    }
 
     LaunchedEffect(uiState.toastMessage) {
         uiState.toastMessage?.let { msg ->
@@ -193,7 +223,12 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    val syncTag = if (uiState.firebaseConnected) "DB SYNCED" else "CONNECTING..."
+                                    val syncTag = if (uiState.firebaseConnected) {
+                                        val agoSec = if (uiState.lastSyncEpochMs > 0L) {
+                                            ((System.currentTimeMillis() - uiState.lastSyncEpochMs) / 1000L).coerceAtLeast(0L)
+                                        } else 0L
+                                        if (agoSec < 60L) "SYNC ${agoSec}s AGO" else "DB SYNCED"
+                                    } else "CONNECTING..."
                                     val userLine = uiState.currentUser?.let {
                                         "${it.role.label} • ${uiState.snapshot.status.currentLocation} • $syncTag"
                                     } ?: syncTag
@@ -222,7 +257,13 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            IconButton(onClick = { vm.refreshNow() }) {
+                            IconButton(onClick = launchVoice) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Voice Command", tint = p.accent)
+                            }
+                            IconButton(onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                vm.refreshNow()
+                            }) {
                                 Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                             }
                             IconButton(
@@ -251,6 +292,22 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             fontWeight = FontWeight.Medium
                         )
                     }
+                }
+
+                if (!uiState.safetyAlertTitle.isNullOrBlank() && !uiState.safetyAlertMessage.isNullOrBlank()) {
+                    ElevatedPopupDialog(
+                        title = uiState.safetyAlertTitle!!,
+                        message = uiState.safetyAlertMessage!!,
+                        accentColor = p.error,
+                        icon = Icons.Default.Warning,
+                        confirmText = "Check Lab",
+                        dismissText = "OK",
+                        onConfirm = {
+                            vm.dismissSafetyAlert()
+                            selectedTab = AppTab.SETTINGS
+                        },
+                        onDismiss = { vm.dismissSafetyAlert() }
+                    )
                 }
 
                 uiState.unreadNotificationBanner?.let { notif ->
@@ -283,7 +340,10 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             onBookClass = vm::bookRobotForClass,
                             onStartBooking = vm::startBookedClass,
                             onCompleteBooking = vm::completeBooking,
-                            onCancelBooking = vm::cancelBooking
+                            onCancelBooking = vm::cancelBooking,
+                            onSaveTimetable = vm::saveTimetableSlot,
+                            onDeleteTimetable = vm::deleteTimetableSlot,
+                            onRefresh = vm::refreshNow
                         )
                         AppTab.DRIVE -> ManualDriveScreen(
                             uiState = uiState,
@@ -294,11 +354,15 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             onPanChange = vm::setPanAngle,
                             onChinChange = vm::setChinAngle,
                             onChinPreset = vm::sendChinPreset,
+                            onSaveServoPreset = vm::saveServoPreset,
+                            onDeleteServoPreset = vm::deleteServoPreset,
+                            onApplyServoPreset = vm::applyServoPreset,
                             onQuickAction = vm::sendQuickAction,
                             onSpeak = vm::speakAnnouncement,
                             onToggleObstacleAvoidance = vm::toggleObstacleAvoidance,
                             onToggleLiveCamera = vm::toggleLiveCamera,
-                            onClearEstop = vm::clearEmergencyStop
+                            onClearEstop = vm::clearEmergencyStop,
+                            onLaunchVoice = launchVoice
                         )
                         AppTab.CLASSROOM -> ClassroomHubScreen(
                             uiState = uiState,
@@ -310,6 +374,8 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             onUploadSyllabus = vm::uploadSyllabus,
                             onSetNextLessonDay = vm::setNextLessonDay,
                             onToggleLessonDayDone = vm::toggleLessonDayCompleted,
+                            onGenerateQuiz = vm::generateQuizForDay,
+                            onClearQuiz = vm::clearQuiz,
                             onDateChange = vm::setAttendanceDate,
                             onAskQuestion = vm::sendStudentQuestion,
                             onBuildDailyCsv = vm::buildAttendanceCsv,
@@ -322,6 +388,7 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             onPowerAction = vm::sendQuickAction,
                             onCreateStaff = vm::createStaffAccount,
                             onToggleUserActive = vm::toggleUserActive,
+                            onSyncStaffDirectory = vm::syncStaffDirectoryNow,
                             onSelectTheme = vm::setThemeMode,
                             onSignOut = vm::signOut
                         )
@@ -332,7 +399,10 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
 
         // True floating E-STOP button overlaying scrolling content
         ExtendedFloatingActionButton(
-            onClick = { vm.triggerMode(RobotMode.EMERGENCY_STOP) },
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                vm.triggerMode(RobotMode.EMERGENCY_STOP)
+            },
             containerColor = Color(0xFFDC2626),
             contentColor = Color.White,
             shape = RoundedCornerShape(20.dp),

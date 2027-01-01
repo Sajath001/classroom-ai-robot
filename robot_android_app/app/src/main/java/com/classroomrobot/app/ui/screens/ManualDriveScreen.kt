@@ -42,6 +42,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.classroomrobot.app.model.ServoPreset
 import com.classroomrobot.app.ui.components.GlossyButton
 import com.classroomrobot.app.ui.components.GlossyCard
 import com.classroomrobot.app.ui.components.KpiMetricTile
@@ -61,18 +66,34 @@ fun ManualDriveScreen(
     onPanChange: (Float, Boolean) -> Unit,
     onChinChange: (Float, Boolean) -> Unit,
     onChinPreset: (String) -> Unit,
+    onSaveServoPreset: (String, Float, Float) -> Unit = { _, _, _ -> },
+    onDeleteServoPreset: (String) -> Unit = {},
+    onApplyServoPreset: (ServoPreset) -> Unit = {},
     onQuickAction: (String) -> Unit,
     onSpeak: (String) -> Unit,
     onToggleObstacleAvoidance: (Boolean) -> Unit,
     onToggleLiveCamera: (Boolean) -> Unit,
-    onClearEstop: () -> Unit
+    onClearEstop: () -> Unit,
+    onLaunchVoice: () -> Unit = {}
 ) {
     val p = LocalRobotPalette.current
+    val haptics = LocalHapticFeedback.current
     val status = uiState.snapshot.status
     val motors = status.motors
     val controls = status.controls
     val cam = uiState.snapshot.liveCamera
     var announcement by remember { mutableStateOf("") }
+    var presetName by remember { mutableStateOf("") }
+    val defaultPresets = remember {
+        listOf(
+            ServoPreset("DEF_BOARD", "Blackboard", 0f, 25f),
+            ServoPreset("DEF_FRONT", "Front Desk", 0f, -15f),
+            ServoPreset("DEF_BACK", "Back Row", 0f, 10f)
+        )
+    }
+    val allPresets = remember(uiState.snapshot.servoPresets) {
+        defaultPresets + uiState.snapshot.servoPresets
+    }
 
     Column(
         modifier = Modifier
@@ -417,9 +438,67 @@ fun ManualDriveScreen(
             GlossyButton(
                 text = "Run Full 180° Pan Sweep",
                 icon = Icons.Default.Refresh,
-                onClick = { onQuickAction("sweep") },
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onQuickAction("sweep")
+                },
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // Saved Custom Servo Presets (Blackboard, Front Desk, Back Row + custom)
+            HorizontalDivider(color = p.divider)
+            Text("Saved Camera Aim Presets", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            ) {
+                allPresets.forEach { preset ->
+                    val isCustom = !preset.id.startsWith("DEF_")
+                    AssistChip(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onApplyServoPreset(preset)
+                        },
+                        label = {
+                            Text(
+                                if (isCustom) "${preset.name} ×" else preset.name,
+                                fontSize = 11.sp
+                            )
+                        }
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = presetName,
+                    onValueChange = { presetName = it },
+                    label = { Text("New Preset Name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        if (presetName.isNotBlank()) {
+                            onSaveServoPreset(presetName, uiState.panAngle, uiState.chinAngle)
+                            presetName = ""
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Save") }
+            }
+            OutlinedButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLaunchVoice()
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.PlayArrow, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Speak Tamil / English Robot Command")
+            }
 
             HorizontalDivider(color = p.divider)
 
@@ -532,6 +611,7 @@ private fun LiveCameraViewport(
     }
 
     val camShape = RoundedCornerShape(14.dp)
+    var zoomScale by remember { mutableStateOf(1f) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -539,6 +619,11 @@ private fun LiveCameraViewport(
             .clip(camShape)
             .background(Color(0xFF141312))
             .border(1.5.dp, p.accent.copy(alpha = 0.45f), camShape)
+            .pointerInput(Unit) {
+                detectTransformGestures { _, _, zoom, _ ->
+                    zoomScale = (zoomScale * zoom).coerceIn(1f, 3f)
+                }
+            }
     ) {
         if (!enabled) {
             Text("Camera Stream Paused", color = Color(0xFFB8A99F), modifier = Modifier.align(Alignment.Center))
@@ -547,7 +632,10 @@ private fun LiveCameraViewport(
                 bitmap = decodedBitmap,
                 contentDescription = "Robot Live Camera Feed",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = zoomScale
+                    scaleY = zoomScale
+                }
             )
         } else {
             Canvas(modifier = Modifier.fillMaxSize()) {
