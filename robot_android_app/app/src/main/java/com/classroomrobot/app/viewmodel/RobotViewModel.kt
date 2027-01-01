@@ -801,13 +801,16 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     fun sendStudentQuestion(question: String) {
         if (question.isBlank()) return
         viewModelScope.launch {
+            _uiState.update { it.copy(toastMessage = "Asking Gemini AI...") }
             repository.submitStudentQuestion(
                 _uiState.value.connection,
                 question.trim(),
                 _uiState.value.snapshot.status.languageMode
             ).onSuccess {
-                _uiState.update { it.copy(toastMessage = "Question logged & sent to robot!") }
+                _uiState.update { it.copy(toastMessage = "Gemini answer saved to Q&A history!") }
                 refreshNow()
+            }.onFailure { err ->
+                _uiState.update { it.copy(toastMessage = err.message ?: "Q&A request failed") }
             }
         }
     }

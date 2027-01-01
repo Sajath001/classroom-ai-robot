@@ -53,7 +53,7 @@ SIM_TEXT_INPUT_FALLBACK: bool = _env_bool("SIM_TEXT_INPUT_FALLBACK", True)
 # API KEYS & CLOUD CONFIGURATION
 # =============================================================================
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_MAX_RETRIES: int = int(os.getenv("GEMINI_MAX_RETRIES", "4"))
 GEMINI_BASE_BACKOFF_SEC: float = float(os.getenv("GEMINI_BASE_BACKOFF_SEC", "2.0"))
 GEMINI_MIN_REQUEST_INTERVAL_SEC: float = float(os.getenv("GEMINI_MIN_REQUEST_INTERVAL_SEC", "1.0"))

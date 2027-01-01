@@ -279,4 +279,13 @@ class RobotModelsTest {
             deleteRtdbNode("robot/enroll_decision")
         }
     }
+
+    @Test
+    fun liveGeminiApiRespondsInBilingualMode() = runBlocking {
+        val gemini = com.classroomrobot.app.data.GeminiApiClient()
+        if (!gemini.isConfigured) return@runBlocking
+        val resp = gemini.askBilingualQuestion("What is PWM in one short sentence?", "english").getOrThrow()
+        assertTrue(resp.answer.isNotBlank())
+        assertEquals("en", resp.replyLang)
+    }
 }

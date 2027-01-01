@@ -1,7 +1,20 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val localProps = Properties().apply {
+    val propFile = rootProject.file("local.properties")
+    if (propFile.isFile) {
+        FileInputStream(propFile).use { load(it) }
+    }
+}
+val geminiApiKey: String = localProps.getProperty("GEMINI_API_KEY", "").trim()
+val geminiModel: String = localProps.getProperty("GEMINI_MODEL", "gemini-3.5-flash-lite").trim()
+    .ifBlank { "gemini-3.5-flash-lite" }
 
 android {
     namespace = "com.classroomrobot.app"
@@ -13,6 +26,9 @@ android {
         targetSdk = 35
         versionCode = 3
         versionName = "2.1.0"
+
+        buildConfigField("String", "GEMINI_API_KEY", "\"${geminiApiKey.replace("\"", "\\\"")}\"")
+        buildConfigField("String", "GEMINI_MODEL", "\"${geminiModel.replace("\"", "\\\"")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

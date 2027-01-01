@@ -387,25 +387,45 @@ class RobotRepository(
             runCatching { httpRequest(conn, "PUT", "robot/syllabus", payload) }
         }
 
-    suspend fun submitStudentQuestion(conn: ConnectionConfig, question: String, langMode: String): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            val cleanQ = question.trim().take(500)
-            val isTa = langMode == "tamil" ||
-                cleanQ.any { it in '\u0B80'..'\u0BFF' } ||
-                listOf("enna", "epdi", "eppadi", "panna", "podanum", "sollu").any { cleanQ.lowercase().contains(it) }
-            val replyLang = if (langMode == "english") "en" else if (isTa || langMode == "tamil") "ta" else "en"
-            val payload = JSONObject().apply {
-                put("mode", "TUTOR")
-                put("topic", "Staff Classroom Q&A")
-                put("question", cleanQ)
-                put("detected_lang", if (isTa) "ta" else "en")
-                put("reply_lang", replyLang)
-                put("researched", true)
-                put("answer", "Sent to robot Tutor mode for live voice response.")
-                put("timestamp", Instant.now().toString())
+    suspend fun submitStudentQuestion(
+        conn: ConnectionConfig,
+        question: String,
+        langMode: String,
+        geminiClient: GeminiApiClient = GeminiApiClient()
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cleanQ = question.trim().take(500)
+        val isTa = langMode == "tamil" ||
+            cleanQ.any { it in '\u0B80'..'\u0BFF' } ||
+            listOf("enna", "epdi", "eppadi", "panna", "podanum", "sollu").any { cleanQ.lowercase().contains(it) }
+        var detectedLang = if (isTa) "ta" else "en"
+        var replyLang = if (langMode == "english") "en" else if (isTa || langMode == "tamil") "ta" else "en"
+        var answerText = "Sent to robot Tutor mode for live voice response."
+        var answeredByAi = false
+
+        if (geminiClient.isConfigured) {
+            geminiClient.askBilingualQuestion(cleanQ, langMode).onSuccess { ai ->
+                answerText = ai.answer
+                detectedLang = ai.detectedLang
+                replyLang = ai.replyLang
+                answeredByAi = true
             }
-            runCatching { httpRequest(conn, "POST", "robot/qa_history", payload) }
         }
+
+        val payload = JSONObject().apply {
+            put("mode", "TUTOR")
+            put("topic", "Staff Classroom Q&A")
+            put("question", cleanQ)
+            put("detected_lang", detectedLang)
+            put("reply_lang", replyLang)
+            put("researched", answeredByAi)
+            put("answer", answerText)
+            put("timestamp", Instant.now().toString())
+        }
+        runCatching {
+            httpRequest(conn, "POST", "robot/qa_history", payload)
+            answerText
+        }
+    }
 
     // -------------------------------------------------------------------------
     // Firebase RTDB HTTPS REST Helpers
