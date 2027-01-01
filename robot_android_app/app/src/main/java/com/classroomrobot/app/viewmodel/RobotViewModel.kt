@@ -8,6 +8,7 @@ import com.classroomrobot.app.data.DEFAULT_FIREBASE_URL
 import com.classroomrobot.app.data.RobotRepository
 import com.classroomrobot.app.data.RobotSnapshot
 import com.classroomrobot.app.model.*
+import com.classroomrobot.app.security.InputValidator
 import com.classroomrobot.app.security.SecureSessionStore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -62,6 +63,8 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     private var driveHeartbeatJob: Job? = null
     private var isDraggingPan: Boolean = false
     private var isDraggingChin: Boolean = false
+    private var pendingPanAngle: Float? = null
+    private var pendingChinAngle: Float? = null
     private var hasLoadedRemoteConfig: Boolean = false
 
     init {
@@ -264,6 +267,14 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     _uiState.value.unreadNotificationBanner
                 }
+                val remotePan = snap.status.controls.panAngleDeg
+                val remoteChin = snap.status.controls.chinAngleDeg
+                if (pendingPanAngle != null && kotlin.math.abs(remotePan - pendingPanAngle!!) <= 2f) {
+                    pendingPanAngle = null
+                }
+                if (pendingChinAngle != null && kotlin.math.abs(remoteChin - pendingChinAngle!!) <= 2f) {
+                    pendingChinAngle = null
+                }
                 val shouldAdoptConfig = !hasLoadedRemoteConfig
                 hasLoadedRemoteConfig = true
                 _uiState.update {
@@ -271,8 +282,16 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
                         snapshot = snap,
                         config = if (shouldAdoptConfig) snap.config else it.config,
                         driveSpeed = if (shouldAdoptConfig) snap.config.defaultDriveSpeed else it.driveSpeed,
-                        panAngle = if (isDraggingPan) it.panAngle else snap.status.controls.panAngleDeg,
-                        chinAngle = if (isDraggingChin) it.chinAngle else snap.status.controls.chinAngleDeg,
+                        panAngle = when {
+                            isDraggingPan -> it.panAngle
+                            pendingPanAngle != null -> pendingPanAngle!!
+                            else -> remotePan
+                        },
+                        chinAngle = when {
+                            isDraggingChin -> it.chinAngle
+                            pendingChinAngle != null -> pendingChinAngle!!
+                            else -> remoteChin
+                        },
                         firebaseConnected = snap.firebaseSynced,
                         lastSyncTime = Instant.now().toString().substringAfter("T").take(8),
                         errorMessage = null,
@@ -484,23 +503,39 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPanAngle(angle: Float, commit: Boolean) {
+        val clamped = InputValidator.clampPanAngle(angle)
         isDraggingPan = !commit
-        _uiState.update { it.copy(panAngle = angle) }
+        if (commit) pendingPanAngle = clamped
+        _uiState.update { it.copy(panAngle = clamped) }
         if (commit) {
             viewModelScope.launch {
-                repository.sendManualControl(_uiState.value.connection, _uiState.value.userRole, action = "pan", angle = angle)
-                refreshNow()
+                repository.sendManualControl(_uiState.value.connection, _uiState.value.userRole, action = "pan", angle = clamped)
+                    .onSuccess {
+                        _uiState.update { it.copy(toastMessage = "Pan servo set to ${clamped.toInt()}°") }
+                    }
+                    .onFailure { err ->
+                        pendingPanAngle = null
+                        _uiState.update { it.copy(toastMessage = "Pan failed: ${err.message}") }
+                    }
             }
         }
     }
 
     fun setChinAngle(angle: Float, commit: Boolean) {
+        val clamped = InputValidator.clampChinAngle(angle)
         isDraggingChin = !commit
-        _uiState.update { it.copy(chinAngle = angle) }
+        if (commit) pendingChinAngle = clamped
+        _uiState.update { it.copy(chinAngle = clamped) }
         if (commit) {
             viewModelScope.launch {
-                repository.sendManualControl(_uiState.value.connection, _uiState.value.userRole, action = "chin", angle = angle)
-                refreshNow()
+                repository.sendManualControl(_uiState.value.connection, _uiState.value.userRole, action = "chin", angle = clamped)
+                    .onSuccess {
+                        _uiState.update { it.copy(toastMessage = "Chin servo set to ${clamped.toInt()}°") }
+                    }
+                    .onFailure { err ->
+                        pendingChinAngle = null
+                        _uiState.update { it.copy(toastMessage = "Chin failed: ${err.message}") }
+                    }
             }
         }
     }
@@ -511,12 +546,16 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
             "chin_down" -> _uiState.value.config.chinDownAngle
             else -> 0f
         }
+        pendingChinAngle = presetDeg
         _uiState.update { it.copy(chinAngle = presetDeg) }
         viewModelScope.launch {
             repository.sendManualControl(_uiState.value.connection, _uiState.value.userRole, action = action)
                 .onSuccess {
                     _uiState.update { it.copy(toastMessage = "Chin servo: ${action.replace('_', ' ').uppercase()}") }
-                    refreshNow()
+                }
+                .onFailure { err ->
+                    pendingChinAngle = null
+                    _uiState.update { it.copy(toastMessage = "Chin failed: ${err.message}") }
                 }
         }
     }
