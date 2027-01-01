@@ -19,8 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,6 +50,7 @@ import com.classroomrobot.app.R
 import com.classroomrobot.app.data.ConnectionConfig
 import com.classroomrobot.app.model.ThemeMode
 import com.classroomrobot.app.model.UserRole
+import com.classroomrobot.app.ui.components.ElevatedPopupDialog
 import com.classroomrobot.app.ui.components.floatingShadow
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
 import kotlin.math.PI
@@ -365,38 +368,6 @@ fun LoginScreen(
                         }
                     }
 
-                    if (!loginInfo.isNullOrBlank()) {
-                        Surface(
-                            color = p.success.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("login_info_box")
-                        ) {
-                            Text(
-                                text = loginInfo,
-                                color = p.success,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-
-                    if (!loginError.isNullOrBlank()) {
-                        Surface(
-                            color = p.error.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("login_error_box")
-                        ) {
-                            Text(
-                                text = loginError,
-                                color = p.error,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-
                     // Peach-Coral Gradient Sign In Button (matches mockup exactly)
                     PocketSignInButton(
                         text = if (isSigningIn) "Signing In..." else "Sign In",
@@ -409,6 +380,31 @@ fun LoginScreen(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
+        }
+
+        // Elevated popup dialog for sign-in errors (instead of inline text below Forgot Password)
+        if (!loginError.isNullOrBlank()) {
+            ElevatedPopupDialog(
+                title = "Sign In Failed",
+                message = loginError,
+                accentColor = p.error,
+                icon = Icons.Default.Warning,
+                confirmText = "Try Again",
+                dismissText = "Close",
+                onConfirm = onClearError,
+                onDismiss = onClearError
+            )
+        } else if (!loginInfo.isNullOrBlank()) {
+            ElevatedPopupDialog(
+                title = "Check Your Email",
+                message = loginInfo,
+                accentColor = p.success,
+                icon = Icons.Default.CheckCircle,
+                confirmText = "OK",
+                dismissText = "Close",
+                onConfirm = onClearError,
+                onDismiss = onClearError
+            )
         }
     }
 }
