@@ -262,6 +262,9 @@ def build() -> dict:
                     ".write": OPS_OR_ROBOT,
                     "$id": {".validate": qa_validate},
                 },
+                "lesson_plan": {
+                    ".write": OPS_OR_ROBOT,
+                },
                 "command": {".write": OPS, ".validate": command_validate, "$other": {".validate": "false"}},
                 "manual_control": {".write": OPS, ".validate": manual_validate, "$other": {".validate": "false"}},
                 "enroll_request": {".write": OPS, ".validate": enroll_validate, "images_b64": {

@@ -244,9 +244,13 @@ class AllPagesUiTest {
         composeRule.onNodeWithTag("class_tab_2").performClick()
         composeRule.onNodeWithText("Rolling 1-Month Attendance Summary").assertIsDisplayed()
 
-        // Tab 3 & Tab 4: Syllabus & Q&A
+        // Tab 3 & Tab 4: Syllabus (with Day-by-Day Lesson Plan) & Q&A
         composeRule.onNodeWithTag("class_tab_3").performClick()
         composeRule.onNodeWithText("Upload Course Syllabus").assertIsDisplayed()
+        composeRule.onNodeWithTag("syllabus_list").performScrollToNode(hasTestTag("lesson_day_card_1"))
+        composeRule.onNodeWithTag("lesson_day_card_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("syllabus_list").performScrollToNode(hasTestTag("lesson_day_card_2"))
+        composeRule.onNodeWithTag("lesson_day_card_2").assertIsDisplayed()
         composeRule.onNodeWithTag("class_tab_4").performClick()
         composeRule.onNodeWithText("Ask in தமிழ் / English / Tanglish").assertIsDisplayed()
     }

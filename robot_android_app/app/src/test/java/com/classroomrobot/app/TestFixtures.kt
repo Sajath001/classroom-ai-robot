@@ -130,6 +130,15 @@ object TestFixtures {
                 )
             ),
             availableAttendanceDates = listOf(today),
+            lessonPlan = LessonPlan(
+                courseTitle = "EE301 Embedded Systems & Robotics",
+                currentDayIndex = 1,
+                days = listOf(
+                    LessonDay(1, "Raspberry Pi 5 GPIO & 3.3V Safety", listOf("Use 220 ohm resistor with LEDs.", "Never apply 5V directly to GPIO."), "Why use a series resistor?", completed = true),
+                    LessonDay(2, "DC Motors & PWM Speed Control", listOf("H-bridge reverses motor direction.", "PWM adjusts duty cycle smoothly."), "What does 50% PWM mean?", completed = false)
+                ),
+                updatedAt = nowIso
+            ),
             deliveries = listOf(
                 LabDelivery("del_1", "Two 220 ohm resistors", listOf(LabDeliveryItem("220 ohm resistor", 2, "Shelf A1")), "Use series resistor", "DELIVERED", nowIso)
             ),

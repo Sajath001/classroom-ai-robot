@@ -32,6 +32,7 @@ data class RobotSnapshot(
     val bookings: List<ClassBooking> = emptyList(),
     val assignments: List<WorkAssignment> = emptyList(),
     val liveCamera: LiveCameraFrame = LiveCameraFrame(),
+    val lessonPlan: LessonPlan = LessonPlan(),
     val qaHistory: List<QaEntry> = emptyList(),
     val deliveries: List<LabDelivery> = emptyList(),
     val circuitDebugs: List<CircuitDebugEntry> = emptyList(),
@@ -87,6 +88,7 @@ class RobotRepository(
         val bookingsJson = robotJson?.optJSONObject("bookings")
         val assignmentsJson = robotJson?.optJSONObject("assignments")
         val liveCamJson = robotJson?.optJSONObject("live_camera")
+        val lessonPlanJson = robotJson?.optJSONObject("lesson_plan")
         val qaJson = robotJson?.optJSONObject("qa_history")
         val delivJson = robotJson?.optJSONObject("deliveries")
         val circuitJson = robotJson?.optJSONObject("circuit_debug")
@@ -108,6 +110,7 @@ class RobotRepository(
             bookings = parseBookings(bookingsJson),
             assignments = parseAssignments(assignmentsJson),
             liveCamera = parseLiveCamera(liveCamJson),
+            lessonPlan = parseLessonPlan(lessonPlanJson),
             qaHistory = parseQaHistory(qaJson),
             deliveries = parseDeliveries(delivJson),
             circuitDebugs = parseCircuitDebugs(circuitJson),
@@ -377,14 +380,55 @@ class RobotRepository(
         runCatching { httpRequest(conn, "PUT", "users/${targetUser.uid}", payload) }
     }
 
-    suspend fun uploadSyllabus(conn: ConnectionConfig, title: String, content: String): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            val payload = JSONObject().apply {
-                put("title", title.ifBlank { "Course_Syllabus" }.take(120))
-                put("content", content.take(200_000))
-                put("uploaded_at", Instant.now().toString())
+    suspend fun uploadSyllabus(
+        conn: ConnectionConfig,
+        title: String,
+        content: String,
+        geminiClient: GeminiApiClient = GeminiApiClient()
+    ): Result<LessonPlan?> = withContext(Dispatchers.IO) {
+        val cleanTitle = title.ifBlank { "Course_Syllabus" }.take(120)
+        val cleanContent = content.take(200_000)
+        val payload = JSONObject().apply {
+            put("title", cleanTitle)
+            put("content", cleanContent)
+            put("uploaded_at", Instant.now().toString())
+        }
+        runCatching {
+            httpRequest(conn, "PUT", "robot/syllabus", payload)
+            var generated: LessonPlan? = null
+            if (geminiClient.isConfigured) {
+                geminiClient.generateLessonPlan(cleanTitle, cleanContent).onSuccess { plan ->
+                    generated = plan
+                    saveLessonPlan(conn, plan)
+                }
             }
-            runCatching { httpRequest(conn, "PUT", "robot/syllabus", payload) }
+            generated
+        }
+    }
+
+    suspend fun saveLessonPlan(conn: ConnectionConfig, plan: LessonPlan): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val daysArr = JSONArray()
+            plan.days.forEach { d ->
+                val ptsArr = JSONArray()
+                d.keyPoints.forEach { ptsArr.put(it) }
+                daysArr.put(
+                    JSONObject().apply {
+                        put("day", d.day)
+                        put("topic", d.topic.take(160))
+                        put("key_points", ptsArr)
+                        put("quiz_question", d.quizQuestion.take(400))
+                        put("completed", d.completed)
+                    }
+                )
+            }
+            val payload = JSONObject().apply {
+                put("course_title", plan.courseTitle.ifBlank { "Course Plan" }.take(160))
+                put("current_day_index", plan.currentDayIndex.coerceAtLeast(0))
+                put("days", daysArr)
+                put("updated_at", Instant.now().toString())
+            }
+            runCatching { httpRequest(conn, "PUT", "robot/lesson_plan", payload) }
         }
 
     suspend fun submitStudentQuestion(
@@ -836,6 +880,30 @@ class RobotRepository(
             totalAbsent = json.optInt("total_absent", absent.size),
             present = present,
             absent = absent
+        )
+    }
+
+    private fun parseLessonPlan(json: JSONObject?): LessonPlan {
+        if (json == null) return LessonPlan()
+        val arr = json.optJSONArray("days")
+        val days = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+            val ptsArr = obj.optJSONArray("key_points")
+            val pts = if (ptsArr == null) emptyList() else (0 until ptsArr.length())
+                .mapNotNull { j -> ptsArr.optString(j).takeIf { it.isNotBlank() } }
+            LessonDay(
+                day = obj.optInt("day", i + 1),
+                topic = obj.optString("topic", "Day ${i + 1}"),
+                keyPoints = pts,
+                quizQuestion = obj.optString("quiz_question", ""),
+                completed = obj.optBoolean("completed", false)
+            )
+        }
+        return LessonPlan(
+            courseTitle = json.optString("course_title", ""),
+            currentDayIndex = json.optInt("current_day_index", 0),
+            days = days,
+            updatedAt = json.optString("updated_at", "")
         )
     }
 

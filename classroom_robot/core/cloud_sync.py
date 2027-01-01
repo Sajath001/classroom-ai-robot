@@ -484,6 +484,36 @@ class CloudSyncManager:
         }
         self._enqueue_upload("PUSH", "robot/qa_history", payload, critical=False)
 
+    def upload_lesson_plan(
+        self,
+        schedule: Dict[str, Any],
+        current_day_index: int = 0,
+        completed_days: Optional[List[int]] = None,
+    ) -> None:
+        """Publish the day-by-day syllabus lesson plan to `/robot/lesson_plan`."""
+        done_set = {int(d) for d in (completed_days or [])}
+        days_out: List[Dict[str, Any]] = []
+        for idx, day in enumerate(schedule.get("days", [])):
+            if not isinstance(day, dict):
+                continue
+            day_num = int(day.get("day", idx + 1))
+            days_out.append(
+                {
+                    "day": day_num,
+                    "topic": str(day.get("topic", f"Day {day_num}")),
+                    "key_points": [str(p) for p in day.get("key_points", [])],
+                    "quiz_question": str(day.get("quiz_question", "")),
+                    "completed": day_num in done_set,
+                }
+            )
+        payload = {
+            "course_title": str(schedule.get("course_title", "Course Plan")),
+            "current_day_index": max(0, int(current_day_index)),
+            "days": days_out,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self._enqueue_upload("SET", "robot/lesson_plan", payload, critical=False)
+
     def upload_live_camera(self, frame_b64: str, obstacle_info: Dict[str, Any]) -> None:
         payload = {
             "frame_b64": frame_b64,

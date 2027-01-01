@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.classroomrobot.app.model.EnrolledStudent
+import com.classroomrobot.app.model.LessonPlan
 import com.classroomrobot.app.model.StudentProfile
 import com.classroomrobot.app.ui.components.*
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
@@ -40,6 +41,8 @@ fun ClassroomHubScreen(
     onReattemptEnroll: () -> Unit,
     onCancelEnroll: () -> Unit,
     onUploadSyllabus: (String, String) -> Unit,
+    onSetNextLessonDay: (Int) -> Unit = {},
+    onToggleLessonDayDone: (Int) -> Unit = {},
     onDateChange: (String) -> Unit,
     onAskQuestion: (String) -> Unit,
     onBuildDailyCsv: () -> String,
@@ -90,7 +93,12 @@ fun ClassroomHubScreen(
                 onCancelEnroll = onCancelEnroll
             )
             2 -> AttendanceSubScreen(uiState, onDateChange, onBuildDailyCsv, onBuildMonthlyCsv)
-            3 -> SyllabusSubScreen(onUploadSyllabus)
+            3 -> SyllabusSubScreen(
+                lessonPlan = uiState.snapshot.lessonPlan,
+                onUploadSyllabus = onUploadSyllabus,
+                onSetNextLessonDay = onSetNextLessonDay,
+                onToggleLessonDayDone = onToggleLessonDayDone
+            )
             else -> QaHistorySubScreen(uiState, onAskQuestion)
         }
     }
@@ -925,7 +933,12 @@ private fun AttendanceSubScreen(
 }
 
 @Composable
-private fun SyllabusSubScreen(onUploadSyllabus: (String, String) -> Unit) {
+private fun SyllabusSubScreen(
+    lessonPlan: LessonPlan,
+    onUploadSyllabus: (String, String) -> Unit,
+    onSetNextLessonDay: (Int) -> Unit,
+    onToggleLessonDayDone: (Int) -> Unit
+) {
     val p = LocalRobotPalette.current
     val context = LocalContext.current
     var title by remember { mutableStateOf("EE301_Robotics") }
@@ -939,15 +952,20 @@ private fun SyllabusSubScreen(onUploadSyllabus: (String, String) -> Unit) {
         }
     }
 
+    val completedCount = lessonPlan.days.count { it.completed }
+    val progressFrac = if (lessonPlan.days.isNotEmpty()) {
+        completedCount.toFloat() / lessonPlan.days.size.toFloat()
+    } else 0f
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("syllabus_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             SectionHeader(
                 title = "Upload Course Syllabus",
-                subtitle = "Gemini 2.5 Flash converts this into daily spoken lessons"
+                subtitle = "Gemini AI converts this into a day-by-day spoken lesson plan"
             )
             GlossyCard(accentColor = p.accent) {
                 OutlinedTextField(
@@ -962,8 +980,8 @@ private fun SyllabusSubScreen(onUploadSyllabus: (String, String) -> Unit) {
                     value = content,
                     onValueChange = { content = it },
                     label = { Text("Paste syllabus modules or pick a .txt/.md file") },
-                    minLines = 6,
-                    maxLines = 12,
+                    minLines = 4,
+                    maxLines = 10,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -978,7 +996,7 @@ private fun SyllabusSubScreen(onUploadSyllabus: (String, String) -> Unit) {
                         Text("Pick File")
                     }
                     GlossyButton(
-                        text = "Send to Robot",
+                        text = "Send & Plan",
                         icon = Icons.Default.Check,
                         onClick = { onUploadSyllabus(title, content) },
                         modifier = Modifier.weight(1f)
@@ -986,6 +1004,133 @@ private fun SyllabusSubScreen(onUploadSyllabus: (String, String) -> Unit) {
                 }
             }
         }
+
+        // Day-by-Day Lesson Plan Section
+        item {
+            SectionHeader(
+                title = "Day-by-Day Lesson Plan",
+                subtitle = if (lessonPlan.courseTitle.isNotBlank()) lessonPlan.courseTitle
+                else "Synced from Firebase /robot/lesson_plan"
+            )
+        }
+
+        if (lessonPlan.days.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Default.Info,
+                    title = "No Lesson Plan Generated Yet",
+                    subtitle = "Upload a syllabus above and tap Send & Plan to generate a day-by-day teaching schedule."
+                )
+            }
+        } else {
+            item {
+                GlossyCard(accentColor = p.success, contentPadding = 14.dp) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        KpiMetricTile(
+                            label = "Total Days",
+                            value = "${lessonPlan.days.size}",
+                            accent = p.accent,
+                            sublabel = "Scheduled",
+                            modifier = Modifier.weight(1f)
+                        )
+                        KpiMetricTile(
+                            label = "Completed",
+                            value = "$completedCount/${lessonPlan.days.size}",
+                            accent = p.success,
+                            sublabel = "${(progressFrac * 100).toInt()}% Done",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { progressFrac.coerceIn(0f, 1f) },
+                        color = p.success,
+                        trackColor = p.progressTrack,
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                    )
+                }
+            }
+
+            items(lessonPlan.days.indices.toList(), key = { "lesson_day_$it" }) { idx ->
+                val day = lessonPlan.days[idx]
+                val isNext = !day.completed && idx == lessonPlan.currentDayIndex
+                val accent = when {
+                    day.completed -> p.success
+                    isNext -> p.accentDeep
+                    else -> p.accent
+                }
+                val badgeLabel = when {
+                    day.completed -> "COMPLETED"
+                    isNext -> "UP NEXT"
+                    else -> "PENDING"
+                }
+
+                GlossyCard(
+                    accentColor = accent,
+                    cornerRadius = 16.dp,
+                    contentPadding = 14.dp,
+                    modifier = Modifier.testTag("lesson_day_card_${day.day}")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Day ${day.day}: ${day.topic}",
+                            fontWeight = FontWeight.Bold,
+                            color = p.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        StatusPill(badgeLabel, accent, showDot = isNext)
+                    }
+
+                    if (day.keyPoints.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            day.keyPoints.forEach { pt ->
+                                Text(
+                                    text = "• $pt",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = p.textPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    if (day.quizQuestion.isNotBlank()) {
+                        Surface(
+                            color = p.accentSoft.copy(alpha = if (p.isDark) 0.25f else 0.45f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Quiz: ${day.quizQuestion}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.accentDeep,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!isNext && !day.completed) {
+                            Button(
+                                onClick = { onSetNextLessonDay(idx) },
+                                shape = RoundedCornerShape(10.dp)
+                            ) { Text("Set Next Day") }
+                        }
+                        OutlinedButton(
+                            onClick = { onToggleLessonDayDone(idx) },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(if (day.completed) "Mark Pending" else "Mark Done")
+                        }
+                    }
+                }
+            }
+        }
+
         item { Spacer(modifier = Modifier.height(80.dp)) }
     }
 }

@@ -787,13 +787,58 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
+            _uiState.update { it.copy(toastMessage = "Uploading syllabus & generating Day-by-Day Lesson Plan...") }
             repository.uploadSyllabus(_uiState.value.connection, title, content)
-                .onSuccess {
-                    _uiState.update { it.copy(toastMessage = "Syllabus uploaded to robot!") }
+                .onSuccess { plan ->
+                    val msg = if (plan != null) {
+                        "Syllabus uploaded! ${plan.days.size}-day lesson plan ready."
+                    } else {
+                        "Syllabus uploaded to robot!"
+                    }
+                    _uiState.update { it.copy(toastMessage = msg) }
                     refreshNow()
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(toastMessage = "Upload failed: ${err.message}") }
+                }
+        }
+    }
+
+    fun setNextLessonDay(dayIndex: Int) {
+        val current = _uiState.value.snapshot.lessonPlan
+        if (current.days.isEmpty()) return
+        val clamped = dayIndex.coerceIn(0, current.days.lastIndex)
+        val updated = current.copy(currentDayIndex = clamped)
+        viewModelScope.launch {
+            repository.saveLessonPlan(_uiState.value.connection, updated)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(toastMessage = "Robot will teach Day ${updated.days[clamped].day} next!")
+                    }
+                    refreshNow()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(toastMessage = "Update failed: ${err.message}") }
+                }
+        }
+    }
+
+    fun toggleLessonDayCompleted(dayIndex: Int) {
+        val current = _uiState.value.snapshot.lessonPlan
+        if (dayIndex !in current.days.indices) return
+        val updatedDays = current.days.mapIndexed { idx, d ->
+            if (idx == dayIndex) d.copy(completed = !d.completed) else d
+        }
+        val nextIdx = updatedDays.indexOfFirst { !it.completed }.let { if (it >= 0) it else current.currentDayIndex }
+        val updated = current.copy(days = updatedDays, currentDayIndex = nextIdx)
+        viewModelScope.launch {
+            repository.saveLessonPlan(_uiState.value.connection, updated)
+                .onSuccess {
+                    _uiState.update { it.copy(toastMessage = "Updated Day ${updatedDays[dayIndex].day} progress") }
+                    refreshNow()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(toastMessage = "Update failed: ${err.message}") }
                 }
         }
     }

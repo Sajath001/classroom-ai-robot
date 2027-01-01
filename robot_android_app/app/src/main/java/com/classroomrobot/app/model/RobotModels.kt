@@ -325,6 +325,21 @@ data class QaEntry(
     val timestamp: String
 )
 
+data class LessonDay(
+    val day: Int,
+    val topic: String,
+    val keyPoints: List<String> = emptyList(),
+    val quizQuestion: String = "",
+    val completed: Boolean = false
+)
+
+data class LessonPlan(
+    val courseTitle: String = "",
+    val currentDayIndex: Int = 0,
+    val days: List<LessonDay> = emptyList(),
+    val updatedAt: String = ""
+)
+
 data class LabDeliveryItem(
     val name: String,
     val quantity: Int,

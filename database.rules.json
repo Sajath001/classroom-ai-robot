@@ -81,6 +81,9 @@
           ".validate": "newData.child('question').isString() && newData.child('question').val().length <= 500 && (!newData.child('answer').exists() || (newData.child('answer').isString() && newData.child('answer').val().length <= 4000))"
         }
       },
+      "lesson_plan": {
+        ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff' || root.child('users').child(auth.uid).child('role').val() === 'robot'))"
+      },
       "command": {
         ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
         ".validate": "newData.hasChildren(['mode', 'timestamp']) && newData.child('mode').isString() && (newData.child('mode').val() === 'IDLE' || newData.child('mode').val() === 'TUTOR' || newData.child('mode').val() === 'ATTENDANCE' || newData.child('mode').val() === 'LAB_ASSISTANT' || newData.child('mode').val() === 'CIRCUIT_DEBUG' || newData.child('mode').val() === 'EXAM_PROCTOR' || newData.child('mode').val() === 'EMERGENCY_STOP') && newData.child('timestamp').isNumber() && (!newData.child('location').exists() || (newData.child('location').isString() && newData.child('location').val().length <= 40)) && (!newData.child('class_name').exists() || (newData.child('class_name').isString() && newData.child('class_name').val().length <= 40))",

@@ -288,4 +288,30 @@ class RobotModelsTest {
         assertTrue(resp.answer.isNotBlank())
         assertEquals("en", resp.replyLang)
     }
+
+    @Test
+    fun parseFullRobotSnapshotParsesLessonPlanAndDayProgress() {
+        val repo = RobotRepository()
+        val robotJson = JSONObject(
+            """
+            {
+              "lesson_plan": {
+                "course_title": "EE301 Robotics",
+                "current_day_index": 1,
+                "days": [
+                  { "day": 1, "topic": "Intro to Pi 5", "key_points": ["3.3V GPIO logic."], "quiz_question": "What voltage?", "completed": true },
+                  { "day": 2, "topic": "PWM Motors", "key_points": ["Duty cycle controls speed."], "quiz_question": "What is PWM?", "completed": false }
+                ]
+              }
+            }
+            """.trimIndent()
+        )
+        val snap = repo.parseFullRobotSnapshot(robotJson, null, "2027-01-01")
+        assertEquals("EE301 Robotics", snap.lessonPlan.courseTitle)
+        assertEquals(2, snap.lessonPlan.days.size)
+        assertEquals(1, snap.lessonPlan.currentDayIndex)
+        assertTrue(snap.lessonPlan.days[0].completed)
+        assertFalse(snap.lessonPlan.days[1].completed)
+        assertEquals("PWM Motors", snap.lessonPlan.days[1].topic)
+    }
 }
