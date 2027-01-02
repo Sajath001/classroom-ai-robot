@@ -32,8 +32,8 @@ fun CalibrationLogsScreen(
     uiState: RobotUiState,
     onSaveConfig: (RobotConfig) -> Unit,
     onPowerAction: (String) -> Unit,
-    onCreateStaff: (email: String, password: String, name: String, department: String) -> Unit,
-    onToggleUserActive: (ManagedUser) -> Unit,
+    onCreateStaff: (email: String, password: String, name: String, department: String) -> Unit = { _, _, _, _ -> },
+    onToggleUserActive: (ManagedUser) -> Unit = {},
     onSyncStaffDirectory: () -> Unit = {},
     onSelectTheme: (ThemeMode) -> Unit,
     onSignOut: () -> Unit
@@ -43,11 +43,6 @@ fun CalibrationLogsScreen(
     var cfg by remember(uiState.config) { mutableStateOf(uiState.config) }
     var tamilVoiceExpanded by remember { mutableStateOf(false) }
     var logFilter by remember { mutableStateOf("ALL") }
-
-    var newStaffEmail by remember { mutableStateOf("") }
-    var newStaffPass by remember { mutableStateOf("") }
-    var newStaffName by remember { mutableStateOf("") }
-    var newStaffDept by remember { mutableStateOf("ECE") }
 
     var pendingPowerAction by remember { mutableStateOf<String?>(null) }
 
@@ -185,87 +180,6 @@ fun CalibrationLogsScreen(
                         onClick = { onSaveConfig(cfg) },
                         modifier = Modifier.fillMaxWidth().testTag("save_voice_config_btn")
                     )
-                }
-            }
-
-            // 4. Admin-Only Staff Account Management
-            item {
-                SectionHeader("Staff Account Management (Admin Only)", "Create or enable/disable authorized Staff logins")
-                GlossyCard(accentColor = p.success) {
-                    OutlinedTextField(
-                        value = newStaffName,
-                        onValueChange = { newStaffName = it },
-                        label = { Text("Staff Full Name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = newStaffEmail,
-                            onValueChange = { newStaffEmail = it },
-                            label = { Text("Staff Email") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1.4f)
-                        )
-                        OutlinedTextField(
-                            value = newStaffDept,
-                            onValueChange = { newStaffDept = it },
-                            label = { Text("Dept") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(0.8f)
-                        )
-                    }
-                    OutlinedTextField(
-                        value = newStaffPass,
-                        onValueChange = { newStaffPass = it },
-                        label = { Text("Initial Password (8+ chars)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    GlossyButton(
-                        text = "Create Staff Account",
-                        enabled = newStaffEmail.isNotBlank() && newStaffPass.length >= 8 && newStaffName.isNotBlank(),
-                        onClick = {
-                            onCreateStaff(newStaffEmail, newStaffPass, newStaffName, newStaffDept)
-                            newStaffEmail = ""
-                            newStaffPass = ""
-                            newStaffName = ""
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("create_staff_btn")
-                    )
-                    OutlinedButton(
-                        onClick = onSyncStaffDirectory,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Sync Readable /staff_directory in Firebase")
-                    }
-
-                    if (uiState.snapshot.managedUsers.isNotEmpty()) {
-                        HorizontalDivider(color = p.divider)
-                        uiState.snapshot.managedUsers.forEach { u ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("${u.name} (${u.role.uppercase()})", fontWeight = FontWeight.SemiBold, color = p.textPrimary)
-                                    Text("${u.email} • ${u.department}", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
-                                }
-                                if (u.role == "staff") {
-                                    Switch(checked = u.active, onCheckedChange = { onToggleUserActive(u) })
-                                } else {
-                                    StatusPill(if (u.active) "ACTIVE" else "OFF", p.success)
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }

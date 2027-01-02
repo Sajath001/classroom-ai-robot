@@ -90,7 +90,8 @@ private enum class AppTab(val label: String) {
     CLASSROOM("Class"),
     LAB("Alerts"),
     SETTINGS("Admin"),
-    CALIBRATION("Calibration")
+    CALIBRATION("Calibration"),
+    STAFF_ACCOUNTS("Staff Accounts")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -257,7 +258,8 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                         Triple(AppTab.CLASSROOM, Icons.Default.Star, "Students, Face ID & Syllabus"),
                         Triple(AppTab.LAB, Icons.Default.Warning, "Exam Proctor & Lab Alerts"),
                         Triple(AppTab.CALIBRATION, Icons.Default.Build, "Motor, Head-Lift & Chin Tuning"),
-                        Triple(AppTab.SETTINGS, Icons.Default.Settings, "Voice, Pi 5 Power & Staff")
+                        Triple(AppTab.STAFF_ACCOUNTS, Icons.Default.Person, "Create & Manage Staff Logins"),
+                        Triple(AppTab.SETTINGS, Icons.Default.Settings, "Appearance, Voice & Pi 5 Power")
                     )
 
                     drawerEntries.forEach { (tab, icon, subtitle) ->
@@ -636,9 +638,6 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             uiState = uiState,
                             onSaveConfig = vm::saveConfig,
                             onPowerAction = vm::sendQuickAction,
-                            onCreateStaff = vm::createStaffAccount,
-                            onToggleUserActive = vm::toggleUserActive,
-                            onSyncStaffDirectory = vm::syncStaffDirectoryNow,
                             onSelectTheme = vm::setThemeMode,
                             onSignOut = vm::signOut
                         )
@@ -647,6 +646,12 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             onSaveConfig = vm::saveConfig,
                             onChinPreset = vm::sendChinPreset,
                             onQuickAction = vm::sendQuickAction
+                        )
+                        AppTab.STAFF_ACCOUNTS -> StaffManagementScreen(
+                            uiState = uiState,
+                            onCreateStaff = vm::createStaffAccount,
+                            onToggleUserActive = vm::toggleUserActive,
+                            onSyncStaffDirectory = vm::syncStaffDirectoryNow
                         )
                     }
                 }
@@ -697,6 +702,7 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                         AppTab.LAB -> Icons.Default.Warning
                         AppTab.SETTINGS -> Icons.Default.Settings
                         AppTab.CALIBRATION -> Icons.Default.Build
+                        AppTab.STAFF_ACCOUNTS -> Icons.Default.Person
                     },
                     badgeCount = if (tab == AppTab.LAB) alertCount else 0
                 )
