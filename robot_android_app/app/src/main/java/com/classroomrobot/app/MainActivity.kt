@@ -17,8 +17,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
@@ -28,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -36,6 +39,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.classroomrobot.app.model.RobotMode
 import com.classroomrobot.app.model.ThemeMode
@@ -43,11 +47,13 @@ import com.classroomrobot.app.ui.components.ElevatedPopupDialog
 import com.classroomrobot.app.ui.components.FloatingBottomNavBar
 import com.classroomrobot.app.ui.components.FloatingNavItem
 import com.classroomrobot.app.ui.components.GlossyBackground
+import com.classroomrobot.app.ui.components.StatusPill
 import com.classroomrobot.app.ui.screens.*
 import com.classroomrobot.app.ui.theme.ClassroomRobotTheme
 import com.classroomrobot.app.ui.theme.LocalRobotPalette
 import com.classroomrobot.app.util.VoiceCommandParser
 import com.classroomrobot.app.viewmodel.RobotViewModel
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,6 +98,8 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
     val uiState by vm.uiState.collectAsState()
     val p = LocalRobotPalette.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
     val alertCount = uiState.snapshot.notifications.size + uiState.snapshot.alerts.size
     val haptics = LocalHapticFeedback.current
@@ -151,6 +159,234 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
         return
     }
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = p.popupSurface,
+                drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                modifier = Modifier.width(304.dp).testTag("hamburger_drawer")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    // Branded Pocket Drawer Header
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    if (p.isDark) listOf(Color(0xFF2D221C), p.popupSurface)
+                                    else listOf(Color(0xFFFFE9DB), Color(0xFFFFF6EF))
+                                )
+                            )
+                            .statusBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.pocket_robot_logo),
+                                    contentDescription = "Pocket Logo",
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .shadow(8.dp, RoundedCornerShape(14.dp), spotColor = Color(0x55F87851))
+                                        .clip(RoundedCornerShape(14.dp))
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Pocket",
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = p.textPrimary
+                                    )
+                                    Text(
+                                        text = uiState.currentUser?.name?.ifBlank { "Authorized Portal" } ?: "Authorized Portal",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.accent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    uiState.currentUser?.email?.takeIf { it.isNotBlank() }?.let { mail ->
+                                        Text(
+                                            text = mail,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = p.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StatusPill(
+                                    label = uiState.userRole.label.uppercase(),
+                                    color = p.accent
+                                )
+                                StatusPill(
+                                    label = if (uiState.snapshot.status.online) "ROBOT ONLINE" else if (uiState.firebaseConnected) "DB SYNCED" else "OFFLINE",
+                                    color = if (uiState.snapshot.status.online) p.success else if (uiState.firebaseConnected) p.accentDeep else p.error,
+                                    showDot = true
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = p.divider)
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        text = "NAVIGATION",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = p.textMuted,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                    )
+
+                    val drawerEntries = listOf(
+                        Triple(AppTab.HOME, Icons.Default.Home, "Dashboard, Bookings & Map"),
+                        Triple(AppTab.DRIVE, Icons.Default.PlayArrow, "Live Camera, Drive & Servos"),
+                        Triple(AppTab.CLASSROOM, Icons.Default.Star, "Students, Face ID & Syllabus"),
+                        Triple(AppTab.LAB, Icons.Default.Warning, "Exam Proctor & Lab Alerts"),
+                        Triple(AppTab.SETTINGS, Icons.Default.Settings, "Calibration, Power & Staff")
+                    )
+
+                    drawerEntries.forEach { (tab, icon, subtitle) ->
+                        val isSelected = selectedTab == tab
+                        NavigationDrawerItem(
+                            selected = isSelected,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedTab = tab
+                                scope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(icon, contentDescription = tab.label) },
+                            label = {
+                                Column {
+                                    Text(tab.label, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold)
+                                    Text(subtitle, style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                                }
+                            },
+                            badge = if (tab == AppTab.LAB && alertCount > 0) {
+                                {
+                                    Badge(containerColor = p.error, contentColor = Color.White) {
+                                        Text("$alertCount")
+                                    }
+                                }
+                            } else null,
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = p.accent.copy(alpha = if (p.isDark) 0.22f else 0.14f),
+                                selectedIconColor = p.accent,
+                                selectedTextColor = p.accent,
+                                unselectedIconColor = p.textMuted,
+                                unselectedTextColor = p.textPrimary
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    HorizontalDivider(color = p.divider, modifier = Modifier.padding(horizontal = 16.dp))
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        text = "QUICK ACTIONS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = p.textMuted,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                    )
+
+                    NavigationDrawerItem(
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            launchVoice()
+                        },
+                        icon = { Icon(Icons.Default.PlayArrow, contentDescription = "Voice", tint = p.accent) },
+                        label = { Text("Voice Command (Tamil / EN)", fontWeight = FontWeight.Medium) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                    )
+
+                    NavigationDrawerItem(
+                        selected = false,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            vm.refreshNow()
+                            scope.launch { drawerState.close() }
+                        },
+                        icon = { Icon(Icons.Default.Refresh, contentDescription = "Sync", tint = p.accent) },
+                        label = { Text("Sync Firebase Now", fontWeight = FontWeight.Medium) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                    )
+
+                    NavigationDrawerItem(
+                        selected = false,
+                        onClick = { vm.cycleThemeMode() },
+                        icon = { Icon(Icons.Default.Star, contentDescription = "Theme", tint = p.accent) },
+                        label = {
+                            Text(
+                                "Theme: ${when (uiState.themeMode) { ThemeMode.LIGHT -> "Light"; ThemeMode.DARK -> "Dark"; ThemeMode.SYSTEM -> "Auto" }}",
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                    )
+
+                    NavigationDrawerItem(
+                        selected = false,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            vm.triggerMode(RobotMode.EMERGENCY_STOP)
+                            scope.launch { drawerState.close() }
+                        },
+                        icon = { Icon(Icons.Default.Warning, contentDescription = "E-STOP", tint = p.error) },
+                        label = { Text("Emergency Stop (E-STOP)", fontWeight = FontWeight.Bold, color = p.error) },
+                        colors = NavigationDrawerItemDefaults.colors(
+                            unselectedContainerColor = p.error.copy(alpha = 0.08f)
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = p.divider, modifier = Modifier.padding(horizontal = 16.dp))
+
+                    NavigationDrawerItem(
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            vm.signOut()
+                        },
+                        icon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Sign Out", tint = p.error) },
+                        label = { Text("Sign Out", fontWeight = FontWeight.SemiBold, color = p.error) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+
+                    Text(
+                        text = "Pocket v${BuildConfig.VERSION_NAME} • ${uiState.snapshot.status.currentLocation}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = p.textMuted,
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+    ) {
     GlossyBackground {
         Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -184,8 +420,20 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             containerColor = Color.Transparent,
                             scrolledContainerColor = Color.Transparent,
                             titleContentColor = p.textPrimary,
+                            navigationIconContentColor = p.accent,
                             actionIconContentColor = p.accent
                         ),
+                        navigationIcon = {
+                            IconButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    scope.launch { drawerState.open() }
+                                },
+                                modifier = Modifier.testTag("drawer_menu_btn")
+                            ) {
+                                Icon(Icons.Default.Menu, contentDescription = "Open Menu")
+                            }
+                        },
                         title = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -453,5 +701,6 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
             modifier = Modifier.align(Alignment.BottomCenter)
         )
         }
+    }
     }
 }
