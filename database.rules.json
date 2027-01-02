@@ -115,7 +115,7 @@
       },
       "manual_control": {
         ".write": "(auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
-        ".validate": "newData.hasChildren(['action', 'timestamp']) && newData.child('action').isString() && (newData.child('action').val() === 'forward' || newData.child('action').val() === 'backward' || newData.child('action').val() === 'left' || newData.child('action').val() === 'right' || newData.child('action').val() === 'stop' || newData.child('action').val() === 'clear_estop' || newData.child('action').val() === 'estop' || newData.child('action').val() === 'speak' || newData.child('action').val() === 'autofocus' || newData.child('action').val() === 'snapshot' || newData.child('action').val() === 'obstacle_toggle' || newData.child('action').val() === 'set_location' || newData.child('action').val() === 'lift_up' || newData.child('action').val() === 'lift_down' || newData.child('action').val() === 'pan' || newData.child('action').val() === 'chin_up' || newData.child('action').val() === 'chin_down' || newData.child('action').val() === 'chin_center' || newData.child('action').val() === 'chin' || newData.child('action').val() === 'sweep' || newData.child('action').val() === 'rotate_left_90' || newData.child('action').val() === 'rotate_right_90' || newData.child('action').val() === 'turn_180' || newData.child('action').val() === 'safe_shutdown' || newData.child('action').val() === 'reboot') && ((newData.child('action').val() !== 'safe_shutdown' && newData.child('action').val() !== 'reboot') || (auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'admin')) && newData.child('timestamp').isNumber() && (!newData.child('speed').exists() || (newData.child('speed').isNumber() && newData.child('speed').val() >= 0 && newData.child('speed').val() <= 1)) && (!newData.child('angle').exists() || (newData.child('angle').isNumber() && newData.child('angle').val() >= -90 && newData.child('angle').val() <= 90)) && (!newData.child('text').exists() || (newData.child('text').isString() && newData.child('text').val().length <= 300)) && (!newData.child('enabled').exists() || newData.child('enabled').isBoolean()) && (!newData.child('location').exists() || (newData.child('location').isString() && newData.child('location').val().length <= 40)) && (!newData.child('class_name').exists() || (newData.child('class_name').isString() && newData.child('class_name').val().length <= 40))",
+        ".validate": "newData.hasChildren(['action', 'timestamp']) && newData.child('action').isString() && (newData.child('action').val() === 'forward' || newData.child('action').val() === 'backward' || newData.child('action').val() === 'left' || newData.child('action').val() === 'right' || newData.child('action').val() === 'stop' || newData.child('action').val() === 'clear_estop' || newData.child('action').val() === 'estop' || newData.child('action').val() === 'speak' || newData.child('action').val() === 'autofocus' || newData.child('action').val() === 'snapshot' || newData.child('action').val() === 'obstacle_toggle' || newData.child('action').val() === 'set_location' || newData.child('action').val() === 'lift_up' || newData.child('action').val() === 'lift_down' || newData.child('action').val() === 'pan' || newData.child('action').val() === 'chin_up' || newData.child('action').val() === 'chin_down' || newData.child('action').val() === 'chin_center' || newData.child('action').val() === 'chin' || newData.child('action').val() === 'sweep' || newData.child('action').val() === 'rotate_left_90' || newData.child('action').val() === 'rotate_right_90' || newData.child('action').val() === 'turn_180' || newData.child('action').val() === 'safe_shutdown' || newData.child('action').val() === 'reboot') && ((newData.child('action').val() !== 'safe_shutdown' && newData.child('action').val() !== 'reboot') || (auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'admin')) && newData.child('timestamp').isNumber() && (!newData.child('speed').exists() || (newData.child('speed').isNumber() && newData.child('speed').val() >= 0 && newData.child('speed').val() <= 1)) && (!newData.child('angle').exists() || (newData.child('angle').isNumber() && newData.child('angle').val() >= -90 && newData.child('angle').val() <= 90)) && (!newData.child('text').exists() || (newData.child('text').isString() && newData.child('text').val().length <= 300)) && (!newData.child('enabled').exists() || newData.child('enabled').isBoolean()) && (!newData.child('location').exists() || (newData.child('location').isString() && newData.child('location').val().length <= 40)) && (!newData.child('class_name').exists() || (newData.child('class_name').isString() && newData.child('class_name').val().length <= 40)) && (!newData.child('drive_direction').exists() || (newData.child('drive_direction').isString() && newData.child('drive_direction').val().length <= 24)) && (!newData.child('drive_speed').exists() || (newData.child('drive_speed').isNumber() && newData.child('drive_speed').val() >= 0 && newData.child('drive_speed').val() <= 1)) && (!newData.child('pan_angle_deg').exists() || (newData.child('pan_angle_deg').isNumber() && newData.child('pan_angle_deg').val() >= -90 && newData.child('pan_angle_deg').val() <= 90)) && (!newData.child('chin_angle_deg').exists() || (newData.child('chin_angle_deg').isNumber() && newData.child('chin_angle_deg').val() >= -45 && newData.child('chin_angle_deg').val() <= 45)) && (!newData.child('chin_state').exists() || (newData.child('chin_state').isString() && newData.child('chin_state').val().length <= 20)) && (!newData.child('head_lift').exists() || (newData.child('head_lift').isString() && newData.child('head_lift').val().length <= 20)) && (!newData.child('obstacle_avoidance').exists() || newData.child('obstacle_avoidance').isBoolean()) && (!newData.child('live_camera_enabled').exists() || newData.child('live_camera_enabled').isBoolean()) && (!newData.child('estop_active').exists() || newData.child('estop_active').isBoolean()) && (!newData.child('sweep_active').exists() || newData.child('sweep_active').isBoolean()) && (!newData.child('last_camera_action').exists() || (newData.child('last_camera_action').isString() && newData.child('last_camera_action').val().length <= 30)) && (!newData.child('last_announcement').exists() || (newData.child('last_announcement').isString() && newData.child('last_announcement').val().length <= 300)) && (!newData.child('last_updated_by').exists() || (newData.child('last_updated_by').isString() && newData.child('last_updated_by').val().length <= 40))",
         "action": {
           ".validate": "true"
         },
@@ -138,6 +138,45 @@
           ".validate": "true"
         },
         "timestamp": {
+          ".validate": "true"
+        },
+        "drive_direction": {
+          ".validate": "true"
+        },
+        "drive_speed": {
+          ".validate": "true"
+        },
+        "pan_angle_deg": {
+          ".validate": "true"
+        },
+        "chin_angle_deg": {
+          ".validate": "true"
+        },
+        "chin_state": {
+          ".validate": "true"
+        },
+        "head_lift": {
+          ".validate": "true"
+        },
+        "obstacle_avoidance": {
+          ".validate": "true"
+        },
+        "live_camera_enabled": {
+          ".validate": "true"
+        },
+        "estop_active": {
+          ".validate": "true"
+        },
+        "sweep_active": {
+          ".validate": "true"
+        },
+        "last_camera_action": {
+          ".validate": "true"
+        },
+        "last_announcement": {
+          ".validate": "true"
+        },
+        "last_updated_by": {
           ".validate": "true"
         },
         "$other": {

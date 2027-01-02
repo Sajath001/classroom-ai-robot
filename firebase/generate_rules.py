@@ -93,6 +93,19 @@ def build() -> dict:
             opt_bool("enabled"),
             opt_str("location", 40),
             opt_str("class_name", 40),
+            opt_str("drive_direction", 24),
+            opt_num("drive_speed", 0, 1),
+            opt_num("pan_angle_deg", -90, 90),
+            opt_num("chin_angle_deg", -45, 45),
+            opt_str("chin_state", 20),
+            opt_str("head_lift", 20),
+            opt_bool("obstacle_avoidance"),
+            opt_bool("live_camera_enabled"),
+            opt_bool("estop_active"),
+            opt_bool("sweep_active"),
+            opt_str("last_camera_action", 30),
+            opt_str("last_announcement", 300),
+            opt_str("last_updated_by", 40),
         ]
     )
     command_validate = " && ".join(
@@ -239,6 +252,10 @@ def build() -> dict:
                     "$other": {".validate": False},
                 },
             },
+            "staff_directory": {
+                ".read": OPS,
+                ".write": ADMIN,
+            },
             "robot": {
                 ".read": ANY,
                 "status": robot_only(),
@@ -264,6 +281,12 @@ def build() -> dict:
                 },
                 "lesson_plan": {
                     ".write": OPS_OR_ROBOT,
+                },
+                "servo_presets": {
+                    ".write": OPS,
+                },
+                "timetable": {
+                    ".write": OPS,
                 },
                 "command": {".write": OPS, ".validate": command_validate, "$other": {".validate": "false"}},
                 "manual_control": {".write": OPS, ".validate": manual_validate, "$other": {".validate": "false"}},
@@ -319,7 +342,12 @@ def fix_manual_keys(rules: dict) -> dict:
     robot = rules["rules"]["robot"]
     allowed = {
         "command": ["mode", "location", "class_name", "timestamp"],
-        "manual_control": ["action", "speed", "angle", "text", "enabled", "location", "class_name", "timestamp"],
+        "manual_control": [
+            "action", "speed", "angle", "text", "enabled", "location", "class_name", "timestamp",
+            "drive_direction", "drive_speed", "pan_angle_deg", "chin_angle_deg", "chin_state",
+            "head_lift", "obstacle_avoidance", "live_camera_enabled", "estop_active",
+            "sweep_active", "last_camera_action", "last_announcement", "last_updated_by",
+        ],
         "enroll_request": ["student_id", "name", "class_year", "image_b64", "images_b64", "timestamp", "timeout_per_step_sec"],
         "enroll_decision": ["student_id", "request_timestamp", "attempt", "decision", "timestamp"],
         "syllabus": ["title", "content", "uploaded_at"],

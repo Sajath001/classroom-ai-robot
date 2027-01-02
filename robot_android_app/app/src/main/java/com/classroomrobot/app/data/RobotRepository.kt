@@ -69,6 +69,7 @@ class RobotRepository(
         val statusJson = robotJson?.optJSONObject("status")
         val locationJson = robotJson?.optJSONObject("location")
         val headJson = robotJson?.optJSONObject("head_state")
+        val manualJson = robotJson?.optJSONObject("manual_control")
         val ackJson = robotJson?.optJSONObject("command_ack")
         val configJson = robotJson?.optJSONObject("config")
         val allAttJson = robotJson?.optJSONObject("attendance")
@@ -102,7 +103,7 @@ class RobotRepository(
 
         return RobotSnapshot(
             firebaseSynced = true,
-            status = parseStatus(statusJson, locationJson, headJson),
+            status = parseStatus(statusJson, locationJson, headJson, manualJson),
             config = parseConfig(configJson),
             commandAck = parseCommandAck(ackJson),
             attendance = parseAttendance(attJson, resolvedDate),
@@ -149,9 +150,11 @@ class RobotRepository(
             val payload = JSONObject().apply {
                 put("action", "set_location")
                 put("location", clean)
+                put("last_updated_by", "app")
                 put("timestamp", System.currentTimeMillis())
             }
-            runCatching { httpRequest(conn, "PUT", "robot/manual_control", payload) }
+            // PATCH preserves all other persisted manual control fields in /robot/manual_control
+            runCatching { httpRequest(conn, "PATCH", "robot/manual_control", payload) }
         }
 
     suspend fun sendManualControl(
@@ -168,16 +171,117 @@ class RobotRepository(
         }
         val payload = JSONObject().apply {
             put("action", action)
-            if (speed != null) put("speed", InputValidator.clampSpeed(speed).toDouble())
-            if (angle != null) {
-                val clamped = if (action == "chin") InputValidator.clampChinAngle(angle) else InputValidator.clampPanAngle(angle)
-                put("angle", clamped.toDouble())
+            put("last_updated_by", role.wireValue)
+            if (speed != null) {
+                val clampedSpeed = InputValidator.clampSpeed(speed).toDouble()
+                put("speed", clampedSpeed)
+                put("drive_speed", clampedSpeed)
             }
-            if (!text.isNullOrBlank()) put("text", InputValidator.sanitizeSpeechText(text))
-            if (enabled != null) put("enabled", enabled)
+            if (angle != null) {
+                val clamped = if (action == "chin" || action == "chin_up" || action == "chin_down") {
+                    InputValidator.clampChinAngle(angle)
+                } else {
+                    InputValidator.clampPanAngle(angle)
+                }
+                put("angle", clamped.toDouble())
+                if (action == "pan") {
+                    put("pan_angle_deg", clamped.toDouble())
+                    put("sweep_active", false)
+                } else if (action == "chin") {
+                    put("chin_angle_deg", clamped.toDouble())
+                    put(
+                        "chin_state",
+                        when {
+                            clamped > 5f -> "UP"
+                            clamped < -5f -> "DOWN"
+                            else -> "CENTER"
+                        }
+                    )
+                }
+            }
+            if (!text.isNullOrBlank()) {
+                val cleanText = InputValidator.sanitizeSpeechText(text)
+                put("text", cleanText)
+                put("last_announcement", cleanText)
+            }
+            if (enabled != null) {
+                put("enabled", enabled)
+            }
+
+            // Persist the specific control field without wiping any other control in /robot/manual_control
+            when (action) {
+                "forward", "backward", "left", "right", "rotate_left_90", "rotate_right_90", "turn_180" -> {
+                    put("drive_direction", action.uppercase())
+                    put("estop_active", false)
+                }
+                "stop" -> {
+                    put("drive_direction", "STOPPED")
+                    put("sweep_active", false)
+                }
+                "estop" -> {
+                    put("drive_direction", "STOPPED")
+                    put("estop_active", true)
+                    put("sweep_active", false)
+                }
+                "clear_estop" -> {
+                    put("estop_active", false)
+                }
+                "lift_up" -> {
+                    put("head_lift", "UP")
+                }
+                "lift_down" -> {
+                    put("head_lift", "DOWN")
+                }
+                "sweep" -> {
+                    put("sweep_active", true)
+                }
+                "chin_up" -> {
+                    val deg = InputValidator.clampChinAngle(angle ?: 30f).toDouble()
+                    put("chin_state", "UP")
+                    put("chin_angle_deg", deg)
+                }
+                "chin_down" -> {
+                    val deg = InputValidator.clampChinAngle(angle ?: -30f).toDouble()
+                    put("chin_state", "DOWN")
+                    put("chin_angle_deg", deg)
+                }
+                "chin_center" -> {
+                    put("chin_state", "CENTER")
+                    put("chin_angle_deg", 0.0)
+                }
+                "obstacle_toggle" -> {
+                    put("obstacle_avoidance", enabled ?: true)
+                }
+                "autofocus", "snapshot" -> {
+                    put("last_camera_action", action)
+                }
+            }
             put("timestamp", System.currentTimeMillis())
         }
-        runCatching { httpRequest(conn, "PUT", "robot/manual_control", payload) }
+        // PATCH preserves every other manual control stored inside /robot/manual_control
+        runCatching { httpRequest(conn, "PATCH", "robot/manual_control", payload) }
+    }
+
+    suspend fun patchManualControlExtra(
+        conn: ConnectionConfig,
+        role: UserRole,
+        driveSpeed: Float? = null,
+        liveCameraEnabled: Boolean? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("action", "stop")
+            put("last_updated_by", role.wireValue)
+            if (driveSpeed != null) {
+                val clamped = InputValidator.clampSpeed(driveSpeed).toDouble()
+                put("speed", clamped)
+                put("drive_speed", clamped)
+            }
+            if (liveCameraEnabled != null) {
+                put("live_camera_enabled", liveCameraEnabled)
+            }
+            put("timestamp", System.currentTimeMillis())
+        }
+        runCatching { httpRequest(conn, "PATCH", "robot/manual_control", payload) }
     }
 
     suspend fun saveStudentProfile(
@@ -627,14 +731,23 @@ class RobotRepository(
     // -------------------------------------------------------------------------
     // JSON Parsers (match classroom_robot/core/cloud_sync.py schema 1-to-1)
     // -------------------------------------------------------------------------
-    private fun parseStatus(json: JSONObject?, locJson: JSONObject?, headJson: JSONObject?): RobotStatus {
+    private fun parseStatus(
+        json: JSONObject?,
+        locJson: JSONObject?,
+        headJson: JSONObject?,
+        manualJson: JSONObject? = null
+    ): RobotStatus {
         if (json == null) return RobotStatus(online = false)
         val m = json.optJSONObject("motors")
         val c = json.optJSONObject("controls")
         val s = json.optJSONObject("system")
         val b = json.optJSONObject("battery")
         val updatedAt = json.optString("updated_at", "")
-        val headStateStr = headJson?.optString("state", "")?.ifBlank { null }
+        val isOnline = isTimestampFresh(updatedAt)
+        val useManualFallback = !isOnline && manualJson != null
+
+        val headStateStr = (if (useManualFallback) manualJson?.optString("head_lift", "")?.ifBlank { null } else null)
+            ?: headJson?.optString("state", "")?.ifBlank { null }
             ?: m?.optString("head_state", "DOWN")
             ?: "DOWN"
         val classesArr = locJson?.optJSONArray("available_classes")
@@ -643,58 +756,82 @@ class RobotRepository(
         } else DEFAULT_CLASSROOM_LOCATIONS
 
         val stateStr = json.optString("state", "IDLE")
-        val locStr = json.optString("current_location", "")
-            .ifBlank { locJson?.optString("current_location", "1st Year") ?: "1st Year" }
+        val locStr = (if (useManualFallback) manualJson?.optString("location", "")?.ifBlank { null } else null)
+            ?: json.optString("current_location", "")
+                .ifBlank { locJson?.optString("current_location", "1st Year") ?: "1st Year" }
         val ultraVal = if (json.isNull("ultrasonic_cm") || !json.has("ultrasonic_cm")) null else json.optDouble("ultrasonic_cm")
         val langMode = json.optString("language_mode", "auto")
         val tamilVoice = json.optString("tamil_voice", "ta-IN-PallaviNeural")
         val englishVoice = json.optString("english_voice", "en-IN-NeerjaNeural")
         val enableRes = json.optBoolean("enable_research", true)
-        val obsAvoid = json.optBoolean("obstacle_avoidance", true)
+        val obsAvoid = if (useManualFallback && manualJson!!.has("obstacle_avoidance")) {
+            manualJson.optBoolean("obstacle_avoidance", true)
+        } else {
+            json.optBoolean("obstacle_avoidance", true)
+        }
+
+        val fallbackPan = if (useManualFallback && manualJson!!.has("pan_angle_deg")) {
+            manualJson.optDouble("pan_angle_deg", 0.0).toFloat()
+        } else null
+        val fallbackChin = if (useManualFallback && manualJson!!.has("chin_angle_deg")) {
+            manualJson.optDouble("chin_angle_deg", 0.0).toFloat()
+        } else null
+        val fallbackChinState = if (useManualFallback && manualJson!!.has("chin_state")) {
+            manualJson.optString("chin_state", "CENTER")
+        } else null
+        val fallbackDir = if (useManualFallback && manualJson!!.has("drive_direction")) {
+            manualJson.optString("drive_direction", "STOPPED")
+        } else null
+        val fallbackSpeed = if (useManualFallback && manualJson!!.has("drive_speed")) {
+            manualJson.optDouble("drive_speed", 0.65).toFloat()
+        } else null
+        val fallbackEstop = if (useManualFallback && manualJson!!.has("estop_active")) {
+            manualJson.optBoolean("estop_active", false)
+        } else null
 
         val motorStatus = MotorStatus(
             headState = headStateStr,
-            driveDirection = m?.optString("drive_direction", "STOPPED") ?: "STOPPED",
+            driveDirection = fallbackDir ?: (m?.optString("drive_direction", "STOPPED") ?: "STOPPED"),
             activeDriveSpeed = (m?.optDouble("active_drive_speed", 0.0) ?: 0.0).toFloat(),
             leftPwm = (m?.optDouble("left_pwm", 0.0) ?: 0.0).toFloat(),
             rightPwm = (m?.optDouble("right_pwm", 0.0) ?: 0.0).toFloat(),
-            panAngleDeg = (m?.optDouble("pan_angle_deg", 0.0) ?: 0.0).toFloat(),
-            chinAngleDeg = (m?.optDouble("chin_angle_deg", 0.0) ?: 0.0).toFloat(),
-            chinState = m?.optString("chin_state", "CENTER") ?: "CENTER",
-            isSweeping = m?.optBoolean("is_sweeping", false) ?: false,
-            estopActive = m?.optBoolean("estop_active", false) ?: false,
-            driveSpeed = (m?.optDouble("drive_speed", 0.65) ?: 0.65).toFloat()
+            panAngleDeg = fallbackPan ?: (m?.optDouble("pan_angle_deg", 0.0) ?: 0.0).toFloat(),
+            chinAngleDeg = fallbackChin ?: (m?.optDouble("chin_angle_deg", 0.0) ?: 0.0).toFloat(),
+            chinState = fallbackChinState ?: (m?.optString("chin_state", "CENTER") ?: "CENTER"),
+            isSweeping = if (useManualFallback && manualJson!!.has("sweep_active")) manualJson.optBoolean("sweep_active", false) else (m?.optBoolean("is_sweeping", false) ?: false),
+            estopActive = fallbackEstop ?: (m?.optBoolean("estop_active", false) ?: false),
+            driveSpeed = fallbackSpeed ?: (m?.optDouble("drive_speed", 0.65) ?: 0.65).toFloat()
         )
 
         val controlsState = RealtimeControlsState(
             activeMode = c?.optString("active_mode", stateStr)?.ifBlank { stateStr } ?: stateStr,
-            currentLocation = c?.optString("current_location", locStr)?.ifBlank { locStr } ?: locStr,
-            driveDirection = c?.optString("drive_direction", motorStatus.driveDirection) ?: motorStatus.driveDirection,
-            driveSpeedPct = c?.optInt("drive_speed_pct", (motorStatus.driveSpeed * 100).toInt()) ?: (motorStatus.driveSpeed * 100).toInt(),
+            currentLocation = locStr,
+            driveDirection = fallbackDir ?: (c?.optString("drive_direction", motorStatus.driveDirection) ?: motorStatus.driveDirection),
+            driveSpeedPct = ((fallbackSpeed ?: (c?.optInt("drive_speed_pct", (motorStatus.driveSpeed * 100).toInt())?.div(100f) ?: motorStatus.driveSpeed)) * 100).toInt(),
             activeDriveSpeed = (c?.optDouble("active_drive_speed", motorStatus.activeDriveSpeed.toDouble()) ?: motorStatus.activeDriveSpeed.toDouble()).toFloat(),
             leftMotorPwm = (c?.optDouble("left_motor_pwm", motorStatus.leftPwm.toDouble()) ?: motorStatus.leftPwm.toDouble()).toFloat(),
             rightMotorPwm = (c?.optDouble("right_motor_pwm", motorStatus.rightPwm.toDouble()) ?: motorStatus.rightPwm.toDouble()).toFloat(),
-            panAngleDeg = (c?.optDouble("pan_angle_deg", motorStatus.panAngleDeg.toDouble()) ?: motorStatus.panAngleDeg.toDouble()).toFloat(),
-            chinAngleDeg = (c?.optDouble("chin_angle_deg", motorStatus.chinAngleDeg.toDouble()) ?: motorStatus.chinAngleDeg.toDouble()).toFloat(),
-            chinState = c?.optString("chin_state", motorStatus.chinState) ?: motorStatus.chinState,
-            isSweeping = c?.optBoolean("is_sweeping", motorStatus.isSweeping) ?: motorStatus.isSweeping,
-            estopActive = c?.optBoolean("estop_active", motorStatus.estopActive) ?: motorStatus.estopActive,
-            obstacleAvoidance = c?.optBoolean("obstacle_avoidance", obsAvoid) ?: obsAvoid,
+            panAngleDeg = fallbackPan ?: (c?.optDouble("pan_angle_deg", motorStatus.panAngleDeg.toDouble()) ?: motorStatus.panAngleDeg.toDouble()).toFloat(),
+            chinAngleDeg = fallbackChin ?: (c?.optDouble("chin_angle_deg", motorStatus.chinAngleDeg.toDouble()) ?: motorStatus.chinAngleDeg.toDouble()).toFloat(),
+            chinState = fallbackChinState ?: (c?.optString("chin_state", motorStatus.chinState) ?: motorStatus.chinState),
+            isSweeping = motorStatus.isSweeping,
+            estopActive = fallbackEstop ?: (c?.optBoolean("estop_active", motorStatus.estopActive) ?: motorStatus.estopActive),
+            obstacleAvoidance = obsAvoid,
             pathBlocked = c?.optBoolean("path_blocked", false) ?: false,
             obstacleReason = c?.optString("obstacle_reason", "clear") ?: "clear",
             ultrasonicCm = if (c == null || c.isNull("ultrasonic_cm") || !c.has("ultrasonic_cm")) ultraVal else c.optDouble("ultrasonic_cm"),
-            cameraActive = c?.optBoolean("camera_active", true) ?: true,
+            cameraActive = if (useManualFallback && manualJson!!.has("live_camera_enabled")) manualJson.optBoolean("live_camera_enabled", true) else (c?.optBoolean("camera_active", true) ?: true),
             languageMode = c?.optString("language_mode", langMode) ?: langMode,
             tamilVoice = c?.optString("tamil_voice", tamilVoice) ?: tamilVoice,
             englishVoice = c?.optString("english_voice", englishVoice) ?: englishVoice,
             enableResearch = c?.optBoolean("enable_research", enableRes) ?: enableRes,
-            lastAction = c?.optString("last_action", "none") ?: "none",
+            lastAction = (if (useManualFallback) manualJson?.optString("action", "")?.ifBlank { null } else null) ?: (c?.optString("last_action", "none") ?: "none"),
             lastActionAt = c?.optString("last_action_at", "") ?: "",
-            lastAnnouncement = c?.optString("last_announcement", "") ?: ""
+            lastAnnouncement = (if (useManualFallback) manualJson?.optString("last_announcement", "")?.ifBlank { null } else null) ?: (c?.optString("last_announcement", "") ?: "")
         )
 
         return RobotStatus(
-            online = isTimestampFresh(updatedAt),
+            online = isOnline,
             state = stateStr,
             currentLocation = locStr,
             availableClasses = availableClasses,

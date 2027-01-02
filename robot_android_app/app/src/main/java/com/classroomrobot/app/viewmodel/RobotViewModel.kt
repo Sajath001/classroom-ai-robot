@@ -525,7 +525,15 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setDriveSpeed(speed: Float) {
-        _uiState.update { it.copy(driveSpeed = speed) }
+        val clamped = InputValidator.clampSpeed(speed)
+        _uiState.update { it.copy(driveSpeed = clamped) }
+        viewModelScope.launch {
+            repository.patchManualControlExtra(
+                _uiState.value.connection,
+                _uiState.value.userRole,
+                driveSpeed = clamped
+            )
+        }
     }
 
     fun sendHeadLift(up: Boolean) {
@@ -586,7 +594,12 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
         pendingChinAngle = presetDeg
         _uiState.update { it.copy(chinAngle = presetDeg) }
         viewModelScope.launch {
-            repository.sendManualControl(_uiState.value.connection, _uiState.value.userRole, action = action)
+            repository.sendManualControl(
+                _uiState.value.connection,
+                _uiState.value.userRole,
+                action = action,
+                angle = presetDeg
+            )
                 .onSuccess {
                     _uiState.update { it.copy(toastMessage = "Chin servo: ${action.replace('_', ' ').uppercase()}") }
                 }
@@ -654,6 +667,13 @@ class RobotViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 liveCameraEnabled = enabled,
                 toastMessage = if (enabled) "Live Camera Vision resumed" else "Live Camera Vision paused"
+            )
+        }
+        viewModelScope.launch {
+            repository.patchManualControlExtra(
+                _uiState.value.connection,
+                _uiState.value.userRole,
+                liveCameraEnabled = enabled
             )
         }
     }
