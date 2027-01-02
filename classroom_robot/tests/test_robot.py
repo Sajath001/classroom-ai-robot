@@ -785,6 +785,80 @@ class TestRealtimeControlsStatusInFirebase(unittest.TestCase):
             cam.close()
         self.assertFalse(cam.is_running)
 
+    def test_student_face_id_stored_in_year_folders(self) -> None:
+        import tempfile
+        import numpy as np
+        import core.face_enrollment as fe
+        import modes.mode2_attendance as m2
+
+        orig_dir = config.STUDENT_FACES_DIR
+        orig_fe_meta = fe.STUDENTS_META_PATH
+        orig_m2_meta = m2.STUDENTS_META_PATH
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            config.STUDENT_FACES_DIR = tmp_path
+            fe.STUDENTS_META_PATH = tmp_path / "students.json"
+            m2.STUDENTS_META_PATH = tmp_path / "students.json"
+            try:
+                enroller = fe.FaceEnrollmentManager(camera=None, audio=None, cloud=None)
+                img = np.full((120, 120, 3), 140, dtype=np.uint8)
+                for sid, name, year_label, expected_folder in [
+                    ("S101", "Asha", "1st Year", "1 year"),
+                    ("S202", "Bala", "2nd Year", "2 year"),
+                    ("S303", "Chitra", "3rd Year", "3 year"),
+                ]:
+                    rec = enroller.save_student_record(
+                        student_id=sid,
+                        name=name,
+                        frames_by_pose={"straight": img, "left": img, "right": img},
+                        class_year=year_label,
+                    )
+                    self.assertEqual(rec["year_folder"], expected_folder)
+                    for pose in ("straight", "left", "right"):
+                        self.assertTrue((tmp_path / expected_folder / f"{sid}_{pose}.jpg").exists())
+                        self.assertEqual(rec["images"][pose], f"{expected_folder}/{sid}_{pose}.jpg")
+
+                # Verify Attendance backend loads the 2nd Year images from `2 year/`
+                recog = m2.FaceRecognizerBackend()
+                recog.load_enrolled_students(class_year="2nd Year")
+                self.assertEqual([r["student_id"] for r in recog.enrolled_roster], ["S202"])
+                self.assertTrue(len(recog.known_hists) >= 3)
+            finally:
+                config.STUDENT_FACES_DIR = orig_dir
+                fe.STUDENTS_META_PATH = orig_fe_meta
+                m2.STUDENTS_META_PATH = orig_m2_meta
+
+    def test_subjects_lesson_plan_exports_txt_and_pdf(self) -> None:
+        import tempfile
+        from modes.mode1_tutor import export_lesson_plan_files
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subjects_dir = Path(tmp) / "subjects"
+            schedule = {
+                "course_title": "EE301 Embedded Systems",
+                "days": [
+                    {
+                        "day": 1,
+                        "topic": "GPIO and PWM Basics",
+                        "key_points": ["GPIO pins read or drive digital signals.", "PWM controls motor speed."],
+                        "quiz_question": "What does PWM stand for?",
+                    },
+                    {
+                        "day": 2,
+                        "topic": "Servo Control",
+                        "key_points": ["180 degree pan servo uses GPIO 18."],
+                        "quiz_question": "Which pin drives the pan servo?",
+                    },
+                ],
+            }
+            txt_path, pdf_path = export_lesson_plan_files(schedule, subjects_dir=subjects_dir)
+            self.assertTrue(txt_path.exists())
+            self.assertTrue(pdf_path.exists())
+            self.assertIn("GPIO and PWM Basics", txt_path.read_text(encoding="utf-8"))
+            pdf_bytes = pdf_path.read_bytes()
+            self.assertTrue(pdf_bytes.startswith(b"%PDF-1.4"))
+            self.assertIn(b"%%EOF", pdf_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()

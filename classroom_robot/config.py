@@ -16,14 +16,44 @@ from typing import Dict, Optional
 # Base directories
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
-SYLLABUS_DIR = DATA_DIR / "syllabus"
-STUDENT_FACES_DIR = DATA_DIR / "student_faces"
+STUDENTS_FACE_IDS_DIR = BASE_DIR / "students face ids"
+STUDENT_YEAR_FOLDERS = ("1 year", "2 year", "3 year")
+STUDENT_FACES_DIR = STUDENTS_FACE_IDS_DIR
+SUBJECTS_DIR = BASE_DIR / "subjects"
+SYLLABUS_DIR = SUBJECTS_DIR
 MODELS_DIR = DATA_DIR / "models"
 LOGS_DIR = DATA_DIR / "logs"
 
-# Ensure data directories exist at import time
-for _d in (SYLLABUS_DIR, STUDENT_FACES_DIR, MODELS_DIR, LOGS_DIR):
+# Ensure Raspberry Pi 5 internal storage directories exist at import time
+for _d in (
+    STUDENTS_FACE_IDS_DIR,
+    *(STUDENTS_FACE_IDS_DIR / _yr for _yr in STUDENT_YEAR_FOLDERS),
+    SUBJECTS_DIR,
+    MODELS_DIR,
+    LOGS_DIR,
+):
     _d.mkdir(parents=True, exist_ok=True)
+
+
+def get_student_year_subdir(class_year: str) -> str:
+    """Map class labels ('1st Year', '2nd Year', '3rd Year', etc.) to Pi 5 folder names."""
+    raw = (class_year or "").strip().lower()
+    if any(tok in raw for tok in ("1st", "first", "1 year", "year 1")) or raw == "1":
+        return "1 year"
+    if any(tok in raw for tok in ("2nd", "second", "2 year", "year 2")) or raw == "2":
+        return "2 year"
+    if any(tok in raw for tok in ("3rd", "third", "3 year", "year 3")) or raw == "3":
+        return "3 year"
+    cleaned = "".join(c if c.isalnum() or c in " -_" else "_" for c in (class_year or "")).strip()
+    return cleaned or "1 year"
+
+
+def get_student_year_dir(class_year: str, base_dir: Optional[Path] = None) -> Path:
+    """Return (and create) the per-year folder inside `students face ids/`."""
+    root = base_dir if base_dir is not None else STUDENT_FACES_DIR
+    year_dir = root / get_student_year_subdir(class_year)
+    year_dir.mkdir(parents=True, exist_ok=True)
+    return year_dir
 
 # Load .env from project root if python-dotenv is installed
 try:

@@ -21,6 +21,11 @@ data/syllabus/daily_schedule.json
 data/syllabus/tutor_progress.json
 data/student_faces/*.jpg
 data/student_faces/*.npy
+subjects/daily_schedule.json
+subjects/tutor_progress.json
+students face ids/*/*.jpg
+students face ids/*/*.npy
+students face ids/students.json
 
 # OS / Editor
 .DS_Store

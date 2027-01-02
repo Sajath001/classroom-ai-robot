@@ -562,7 +562,9 @@ class FaceEnrollmentManager:
         pose_verified: Optional[Dict[str, bool]] = None,
     ) -> Dict[str, Any]:
         """Save all angle images, optional dlib encodings, `students.json`, and Firebase metadata."""
-        config.STUDENT_FACES_DIR.mkdir(parents=True, exist_ok=True)
+        resolved_year = class_year or config.ROBOT_DEFAULT_LOCATION
+        year_subdir = config.get_student_year_subdir(resolved_year)
+        year_dir = config.get_student_year_dir(resolved_year, base_dir=config.STUDENT_FACES_DIR)
         sid_safe = safe_student_id(student_id)
         images_map: Dict[str, str] = {}
         encoding_files: List[str] = []
@@ -577,9 +579,10 @@ class FaceEnrollmentManager:
 
         for pose, frame in frames_by_pose.items():
             img_name = f"{sid_safe}_{pose}.jpg"
-            img_path = config.STUDENT_FACES_DIR / img_name
+            img_path = year_dir / img_name
             cv2.imwrite(str(img_path), frame)
-            images_map[pose] = img_name
+            rel_img = f"{year_subdir}/{img_name}"
+            images_map[pose] = rel_img
 
             if fr_mod is not None:
                 try:
@@ -587,8 +590,8 @@ class FaceEnrollmentManager:
                     encs = fr_mod.face_encodings(rgb)
                     if encs:
                         enc_name = f"{sid_safe}_{pose}.npy"
-                        np.save(config.STUDENT_FACES_DIR / enc_name, encs[0])
-                        encoding_files.append(enc_name)
+                        np.save(year_dir / enc_name, encs[0])
+                        encoding_files.append(f"{year_subdir}/{enc_name}")
                 except Exception:
                     pass
 
@@ -607,7 +610,8 @@ class FaceEnrollmentManager:
         record: Dict[str, Any] = {
             "id": student_id,
             "name": name,
-            "class_year": class_year or config.ROBOT_DEFAULT_LOCATION,
+            "class_year": resolved_year,
+            "year_folder": year_subdir,
             "image_file": primary_img,
             "images": images_map,
             "encoding_file": primary_enc,

@@ -1,0 +1,27 @@
+Course: Introduction to Embedded Systems & Robotics (EE-301)
+Duration: 5 Days
+
+Module 1: Microcontrollers vs Single-Board Computers
+- Architecture of ARM Cortex-A76 (Raspberry Pi 5) vs Cortex-M microcontrollers
+- GPIO, PWM, I2C, SPI, and UART fundamentals
+- Logic levels (3.3V vs 5V) and level shifting safety
+
+Module 2: DC Motors, H-Bridges & Servo Control
+- Working principle of L298N and TB6612FNG H-bridge motor drivers
+- Pulse Width Modulation (PWM) for speed control
+- Servo motor control signals (50Hz, 0.5ms to 2.5ms pulse width)
+
+Module 3: Sensors & Basic Breadboard Circuits
+- Reading digital and analog sensors
+- Current limiting resistors for LEDs (Ohm's Law: V = I * R)
+- Common breadboard wiring mistakes and multimeter continuity checks
+
+Module 4: Computer Vision on the Edge
+- Image capture pipelines and color spaces (BGR vs RGB)
+- Face detection, facial landmarks, and head pose estimation
+- Optimizing inference latency on Raspberry Pi 5
+
+Module 5: Autonomous State Machines & Cloud Telemetry
+- Designing deterministic finite state machines for robots
+- Non-blocking multithreading for audio, vision, and motion
+- Real-time telemetry and remote overrides using Firebase
