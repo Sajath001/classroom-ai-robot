@@ -89,7 +89,8 @@ private enum class AppTab(val label: String) {
     DRIVE("Control"),
     CLASSROOM("Class"),
     LAB("Alerts"),
-    SETTINGS("Admin")
+    SETTINGS("Admin"),
+    CALIBRATION("Calibration")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -255,7 +256,8 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                         Triple(AppTab.DRIVE, Icons.Default.PlayArrow, "Live Camera, Drive & Servos"),
                         Triple(AppTab.CLASSROOM, Icons.Default.Star, "Students, Face ID & Syllabus"),
                         Triple(AppTab.LAB, Icons.Default.Warning, "Exam Proctor & Lab Alerts"),
-                        Triple(AppTab.SETTINGS, Icons.Default.Settings, "Calibration, Power & Staff")
+                        Triple(AppTab.CALIBRATION, Icons.Default.Build, "Motor, Head-Lift & Chin Tuning"),
+                        Triple(AppTab.SETTINGS, Icons.Default.Settings, "Voice, Pi 5 Power & Staff")
                     )
 
                     drawerEntries.forEach { (tab, icon, subtitle) ->
@@ -640,6 +642,12 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                             onSelectTheme = vm::setThemeMode,
                             onSignOut = vm::signOut
                         )
+                        AppTab.CALIBRATION -> CalibrationScreen(
+                            uiState = uiState,
+                            onSaveConfig = vm::saveConfig,
+                            onChinPreset = vm::sendChinPreset,
+                            onQuickAction = vm::sendQuickAction
+                        )
                     }
                 }
             }
@@ -675,9 +683,10 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
             }
         )
 
-        // True floating bottom navigation capsule overlaying scrolling content (no peach strip behind it)
+        // True floating bottom navigation capsule overlaying scrolling content (5 core tabs; Calibration is in Drawer)
+        val bottomTabs = remember { listOf(AppTab.HOME, AppTab.DRIVE, AppTab.CLASSROOM, AppTab.LAB, AppTab.SETTINGS) }
         val navItems = remember(alertCount) {
-            AppTab.entries.map { tab ->
+            bottomTabs.map { tab ->
                 FloatingNavItem(
                     id = tab.name.lowercase(),
                     label = tab.label,
@@ -687,6 +696,7 @@ fun ClassroomRobotApp(vm: RobotViewModel = viewModel()) {
                         AppTab.CLASSROOM -> Icons.Default.Star
                         AppTab.LAB -> Icons.Default.Warning
                         AppTab.SETTINGS -> Icons.Default.Settings
+                        AppTab.CALIBRATION -> Icons.Default.Build
                     },
                     badgeCount = if (tab == AppTab.LAB) alertCount else 0
                 )

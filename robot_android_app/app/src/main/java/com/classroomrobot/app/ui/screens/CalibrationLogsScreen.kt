@@ -179,23 +179,11 @@ fun CalibrationLogsScreen(
                             )
                         }
                     }
-                }
-            }
 
-            item {
-                SectionHeader("Motor, Head-Lift & Chin Calibration", "Tune Pi 5 hardware timings wirelessly")
-                GlossyCard(accentColor = p.accent) {
-                    CalibrationSlider("Default Drive Speed", cfg.defaultDriveSpeed, 0.2f..1.0f, "%") { cfg = cfg.copy(defaultDriveSpeed = it) }
-                    CalibrationSlider("Patrol Speed", cfg.patrolSpeed, 0.2f..1.0f, "%") { cfg = cfg.copy(patrolSpeed = it) }
-                    CalibrationSlider("Head-Lift UP Duration", cfg.headLiftUpSec, 0.5f..8.0f, "s") { cfg = cfg.copy(headLiftUpSec = it) }
-                    CalibrationSlider("Head-Lift DOWN Duration", cfg.headLiftDownSec, 0.5f..8.0f, "s") { cfg = cfg.copy(headLiftDownSec = it) }
-                    CalibrationSlider("Chin UP Preset Angle", cfg.chinUpAngle, 10f..45f, "°") { cfg = cfg.copy(chinUpAngle = it) }
-                    CalibrationSlider("Chin DOWN Preset Angle", cfg.chinDownAngle, -45f..-10f, "°") { cfg = cfg.copy(chinDownAngle = it) }
-                    CalibrationSlider("Obstacle Backup Duration", cfg.obstacleBackupSec, 0.2f..3.0f, "s") { cfg = cfg.copy(obstacleBackupSec = it) }
                     GlossyButton(
-                        text = "Apply Calibration to Robot",
+                        text = "Save Voice & AI Settings",
                         onClick = { onSaveConfig(cfg) },
-                        modifier = Modifier.fillMaxWidth().testTag("apply_config_btn")
+                        modifier = Modifier.fillMaxWidth().testTag("save_voice_config_btn")
                     )
                 }
             }
@@ -321,31 +309,6 @@ fun CalibrationLogsScreen(
                 Text(log.message, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = p.textPrimary)
             }
         }
-        item { Spacer(modifier = Modifier.height(80.dp)) }
+        item { Spacer(modifier = Modifier.height(100.dp)) }
     }
-}
-
-@Composable
-private fun CalibrationSlider(
-    title: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    unit: String,
-    onChange: (Float) -> Unit
-) {
-    val p = LocalRobotPalette.current
-    val display = when (unit) {
-        "%" -> "${(value * 100).roundToInt()}%"
-        "°" -> "${value.roundToInt()}°"
-        else -> String.format("%.1f%s", value, unit)
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
-        StatusPill(display, p.accent)
-    }
-    Slider(value = value, onValueChange = onChange, valueRange = range)
 }
